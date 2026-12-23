@@ -87,4 +87,19 @@ class ChunkedHttpTest {
         val reader = readerOver("ffffffffffffffff\r\n".toByteArray())
         ChunkedHttp.readChunkedBody(reader)
     }
+
+    @Test(expected = IOException::class)
+    fun `rejects leading plus sign in chunk size`() {
+        val reader = readerOver("+4\r\nabcd\r\n0\r\n\r\n".toByteArray())
+        ChunkedHttp.readChunkedBody(reader)
+    }
+
+    @Test
+    fun `streams chunked body to output and drains multiple trailer lines`() {
+        val out = java.io.ByteArrayOutputStream()
+        val reader = readerOver("5\r\nHello\r\n6\r\n World\r\n0\r\nX-Trailer-1: a\r\nX-Trailer-2: b\r\n\r\n".toByteArray())
+        val written = ChunkedHttp.readChunkedBodyTo(reader, out)
+        assertEquals(11L, written)
+        assertArrayEquals("Hello World".toByteArray(), out.toByteArray())
+    }
 }

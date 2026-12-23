@@ -21,6 +21,7 @@ class UsbTransportInputStream(private val transport: UsbTransport) : InputStream
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (off < 0 || len < 0 || len > b.size - off) throw IndexOutOfBoundsException()
         if (len == 0) return 0
         if (!fill()) return -1
         val n = minOf(len, end - pos)

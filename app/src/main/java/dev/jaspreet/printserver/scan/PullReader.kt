@@ -67,6 +67,9 @@ class PullReader(private val fill: () -> ByteArray) {
 
     /** Reads and consumes exactly [n] bytes. */
     fun readExactly(n: Int): ByteArray {
+        if (n < 0 || n > MAX_BUFFERED_BYTES) {
+            throw IOException("PullReader: invalid read length $n")
+        }
         while (limit - pos < n) pullMore()
         val result = buf.copyOfRange(pos, pos + n)
         pos += n

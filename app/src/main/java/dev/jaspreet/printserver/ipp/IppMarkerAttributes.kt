@@ -19,7 +19,7 @@ object IppMarkerAttributes {
     private val markerLevels = IntType.Set("marker-levels")
     private val markerLowLevels = IntType.Set("marker-low-levels")
     private val markerHighLevels = IntType.Set("marker-high-levels")
-    private val markerMessage = TextType.Set("marker-message")
+    private val markerMessage = TextType("marker-message")
 
     val attributeNames = setOf(
         "marker-names",
@@ -40,7 +40,7 @@ object IppMarkerAttributes {
             markerLevels.of(cartridges.map { it.levelPercent ?: UNKNOWN_LEVEL }),
             markerLowLevels.of(cartridges.map { LOW_LEVEL }),
             markerHighLevels.of(cartridges.map { HIGH_LEVEL }),
-            markerMessage.ofStrings(cartridges.map { it.markerMessage() }),
+            markerMessage.of(cartridges.joinToString("; ") { "${it.name}: ${it.markerMessage()}" }),
         )
     }
 

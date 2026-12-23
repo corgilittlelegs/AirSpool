@@ -30,15 +30,36 @@ static int gs_stderr_cb(void *caller_handle, const char *str, int len) {
  */
 JNIEXPORT jint JNICALL
 Java_dev_jaspreet_printserver_render_GhostscriptNative_run(JNIEnv *env, jobject thiz, jobjectArray jargs) {
+    if (!jargs) { LOGE("NULL jargs passed to GhostscriptNative.run"); return -100; }
     int argc = (*env)->GetArrayLength(env, jargs);
-    char **argv = calloc(argc, sizeof(char *));
+    if (argc <= 0) { LOGE("Invalid argc=%d passed to GhostscriptNative.run", argc); return -100; }
+    char **argv = calloc((size_t)argc, sizeof(char *));
     if (!argv) { LOGE("calloc failed for argc=%d", argc); return -100; }
     for (int i = 0; i < argc; i++) {
         jstring js = (jstring)(*env)->GetObjectArrayElement(env, jargs, i);
+        if (!js) {
+            LOGE("NULL argv[%d] passed to GhostscriptNative.run", i);
+            for (int j = 0; j < i; j++) free(argv[j]);
+            free(argv);
+            return -100;
+        }
         const char *c = (*env)->GetStringUTFChars(env, js, NULL);
+        if (!c) {
+            LOGE("GetStringUTFChars failed for argv[%d]", i);
+            (*env)->DeleteLocalRef(env, js);
+            for (int j = 0; j < i; j++) free(argv[j]);
+            free(argv);
+            return -100;
+        }
         argv[i] = strdup(c);
         (*env)->ReleaseStringUTFChars(env, js, c);
         (*env)->DeleteLocalRef(env, js);
+        if (!argv[i]) {
+            LOGE("strdup failed for argv[%d]", i);
+            for (int j = 0; j < i; j++) free(argv[j]);
+            free(argv);
+            return -100;
+        }
     }
 
     void *instance = NULL;

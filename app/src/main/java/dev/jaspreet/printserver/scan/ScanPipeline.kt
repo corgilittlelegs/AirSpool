@@ -28,6 +28,7 @@ class ScanPipeline(
     private val pollDelayMs: Long = 500,
     private val maxPolls: Int? = null,
     private val maxScanBytes: Long = 64L * 1024L * 1024L,
+    private val maxScanDurationMs: Long = DEFAULT_MAX_SCAN_DURATION_MS,
     private val onProgress: (ScanProgressPhase) -> Unit = {},
 ) {
     companion object {
@@ -37,6 +38,7 @@ class ScanPipeline(
         private const val READ_CHUNK = 16384
         private const val JOB_START_SETTLE_MS = 1500L
         private const val START_IDLE_POLLS = 20
+        private const val DEFAULT_MAX_SCAN_DURATION_MS = 15L * 60L * 1000L
     }
 
     fun scan(
@@ -70,8 +72,11 @@ class ScanPipeline(
         val jobUrl = withTransport { transport ->
             val reader = send(transport, jobHeader.toByteArray(Charsets.UTF_8), jobBodyBytes, footerBytes)
             val header = ChunkedHttp.readHeader(reader)
+            if (!ChunkedHttp.isSuccess(header)) {
+                throw IOException("Scan job creation failed: ${header.lineSequence().firstOrNull() ?: "unknown"}")
+            }
             if (!ChunkedHttp.isCreated(header)) {
-                ChunkedHttp.readChunkedBody(reader) // body unused, only the Location header matters
+                ChunkedHttp.readBody(header, reader) // body unused, only the Location header matters
             }
             LedmResponses.parseLocationHeader(header)
                 ?: throw IOException("No Location header in create-job response")
@@ -90,8 +95,23 @@ class ScanPipeline(
         onProgress(ScanProgressPhase.RECEIVING_IMAGE)
         withTransport { transport ->
             val reader = send(transport, LedmRequests.getResourceRequest(binaryUrl, host))
-            ChunkedHttp.readHeader(reader)
-            output.writeBytes(ChunkedHttp.readChunkedBody(reader, maxScanBytes))
+            val header = ChunkedHttp.readHeader(reader)
+            if (!ChunkedHttp.isSuccess(header)) {
+                throw IOException("Scan image download failed: ${header.lineSequence().firstOrNull() ?: "unknown"}")
+            }
+            val tmpFile = File(output.parentFile ?: File("."), "${output.name}.tmp")
+            try {
+                tmpFile.outputStream().buffered().use { out ->
+                    ChunkedHttp.readBodyTo(header, reader, out, maxScanBytes)
+                }
+                if (!tmpFile.renameTo(output)) {
+                    tmpFile.copyTo(output, overwrite = true)
+                    tmpFile.delete()
+                }
+            } catch (e: Exception) {
+                tmpFile.delete()
+                throw e
+            }
         }
         onProgress(ScanProgressPhase.READY)
     }
@@ -100,11 +120,15 @@ class ScanPipeline(
      *  until the printer reports a page is ready to fetch. */
     private fun pollUntilPageReady(transport: UsbTransport, jobUrl: String): String {
         var pollsLeft = maxPolls
+        val deadlineNanos = System.nanoTime() + maxScanDurationMs * 1_000_000L
         var isFirstPoll = true
         while (true) {
             val reader = send(transport, LedmRequests.getResourceRequest(jobUrl, host))
-            ChunkedHttp.readHeader(reader)
-            val body = String(ChunkedHttp.readChunkedBody(reader), Charsets.US_ASCII)
+            val header = ChunkedHttp.readHeader(reader)
+            if (!ChunkedHttp.isSuccess(header)) {
+                throw IOException("Scan poll failed: ${header.lineSequence().firstOrNull() ?: "unknown"}")
+            }
+            val body = String(ChunkedHttp.readBody(header, reader), Charsets.US_ASCII)
             val result = LedmResponses.parsePollResponse(body, isFirstPoll)
             isFirstPoll = false
             when (result) {
@@ -118,6 +142,9 @@ class ScanPipeline(
                         pollsLeft = nextRemaining
                         if (nextRemaining <= 0) throw IOException("Timed out waiting for scan to become ready")
                     }
+                    if (System.nanoTime() >= deadlineNanos) {
+                        throw IOException("Timed out waiting for scan to become ready after ${maxScanDurationMs}ms")
+                    }
                     Thread.sleep(pollDelayMs)
                 }
             }
@@ -129,8 +156,11 @@ class ScanPipeline(
         while (true) {
             val state = withTransport { transport ->
                 val reader = send(transport, LedmRequests.statusRequest(host))
-                ChunkedHttp.readHeader(reader)
-                val body = String(ChunkedHttp.readChunkedBody(reader), Charsets.US_ASCII)
+                val header = ChunkedHttp.readHeader(reader)
+                if (!ChunkedHttp.isSuccess(header)) {
+                    throw IOException("Scanner status failed: ${header.lineSequence().firstOrNull() ?: "unknown"}")
+                }
+                val body = String(ChunkedHttp.readBody(header, reader), Charsets.US_ASCII)
                 LedmResponses.parseScannerState(body)
             }
             if (state == ScannerState.IDLE) return
@@ -147,10 +177,18 @@ class ScanPipeline(
      *  lifecycle rather than one connection for the entire scan. */
     private fun <T> withTransport(block: (UsbTransport) -> T): T {
         val transport = openTransport()
+        var thrown: Throwable? = null
         try {
             return block(transport)
+        } catch (t: Throwable) {
+            thrown = t
+            throw t
         } finally {
-            transport.close()
+            try {
+                transport.close()
+            } catch (closeErr: Throwable) {
+                if (thrown != null) thrown.addSuppressed(closeErr) else throw closeErr
+            }
         }
     }
 

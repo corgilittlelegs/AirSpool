@@ -12,6 +12,7 @@ class AndroidUsbTransport(
     private val inEndpoint: UsbEndpoint,
     private val zeroReadRetries: Int = 0,
     private val zeroReadDelayMs: Long = 0,
+    private val readTimeoutMs: Int = DEFAULT_PRINT_READ_TIMEOUT_MS,
 ) : UsbTransport {
 
     override fun write(data: ByteArray, offset: Int, length: Int) {
@@ -35,10 +36,12 @@ class AndroidUsbTransport(
     override fun read(buffer: ByteArray): Int {
         var zeroReads = 0
         while (true) {
-            val n = connection.bulkTransfer(inEndpoint, buffer, buffer.size, READ_TIMEOUT_MS)
+            val n = connection.bulkTransfer(inEndpoint, buffer, buffer.size, readTimeoutMs)
             if (n < 0) throw IOException("USB bulk read failed or timed out")
             if (n > 0) return n
-            if (zeroReads >= zeroReadRetries) return 0
+            if (zeroReads >= zeroReadRetries) {
+                throw IOException("USB bulk read returned 0 bytes (retries=$zeroReadRetries)")
+            }
             zeroReads++
             if (zeroReadDelayMs > 0) Thread.sleep(zeroReadDelayMs)
         }
@@ -49,15 +52,10 @@ class AndroidUsbTransport(
         try { connection.close() } catch (_: Exception) {}
     }
 
-    private companion object {
-        const val WRITE_TIMEOUT_MS = 30_000
-        // HPLIP's own LEDM transport (io/hpmud/musb.c) uses a 10s read timeout, even for
-        // the same status/poll/fetch requests this class issues -- confirmed against
-        // hardware that a much longer timeout (this was previously 60s) just means a
-        // dead read spins for a full minute before the caller's own retry logic ever
-        // gets a chance to try again, instead of failing fast and letting ScanPipeline's
-        // poll loop (which already waits between iterations, up to maxPolls times) or
-        // ServerService's scanWithRetry handle the actual "give it more time" job.
-        const val READ_TIMEOUT_MS = 10_000
+    companion object {
+        private const val WRITE_TIMEOUT_MS = 30_000
+        // Tier 1 IPP-USB / legacy print paths may wait longer while a printer warms up
+        // or prints a previous job; the scan path explicitly passes HPLIP's 10s timeout.
+        const val DEFAULT_PRINT_READ_TIMEOUT_MS = 60_000
     }
 }

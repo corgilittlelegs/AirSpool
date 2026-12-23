@@ -30,6 +30,17 @@ class PwgRasterValidatorTest {
     }
 
     @Test
+    fun `rejects multi-page raster whose later page exceeds page 1 allocation`() {
+        val first = pwgPage(width = 2, height = 2)
+        val widerSecond = pwgPage(width = 4, height = 2).let { it.copyOfRange(4, it.size) }
+        rejects(first + widerSecond)
+
+        val grayFirst = pwgPage(width = 4, height = 2, colorSpace = 18, numColors = 1, row = byteArrayOf(128.toByte()))
+        val rgbSecond = pwgPage(width = 4, height = 2, colorSpace = 19, numColors = 3).let { it.copyOfRange(4, it.size) }
+        rejects(grayFirst + rgbSecond)
+    }
+
+    @Test
     fun `rejects unsupported signature`() = rejects(pwgPage().also { it[3] = '3'.code.toByte() })
 
     @Test

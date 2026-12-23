@@ -101,6 +101,8 @@ sealed class HpcupsResult {
             -5 -> "failed to open input file"
             -6 -> "pipe creation failed"
             -7 -> "thread creation failed"
+            -8 -> "invalid dimensions, dpi, or buffer length"
+            -9 -> "failed to set PPD environment variable"
             else -> "unknown setup failure"
         }
     }

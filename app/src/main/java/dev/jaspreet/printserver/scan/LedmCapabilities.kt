@@ -35,8 +35,11 @@ object LedmCapabilities {
             val n = transport.read(buf)
             buf.copyOf(n)
         }
-        ChunkedHttp.readHeader(reader)
-        val body = String(ChunkedHttp.readChunkedBody(reader), Charsets.US_ASCII)
+        val header = ChunkedHttp.readHeader(reader)
+        if (!ChunkedHttp.isSuccess(header)) {
+            throw IOException("ScanCaps request failed: ${header.lineSequence().firstOrNull() ?: "unknown"}")
+        }
+        val body = String(ChunkedHttp.readBody(header, reader), Charsets.US_ASCII)
         val result = parse(body)
         // A misframed/truncated read (see this object's known-issue doc above) can
         // produce a response that "parses" without throwing but is actually empty --
@@ -60,8 +63,10 @@ object LedmCapabilities {
         val supportedResolutionsBlock = platen
             .substringAfter("<SupportedResolutions>", "")
             .substringBefore("</SupportedResolutions>")
-        val resolutions = Regex("<XResolution>(\\d+)</XResolution>").findAll(supportedResolutionsBlock)
-            .map { it.groupValues[1].toInt() }
+        val resolutions = Regex("<(?:[A-Za-z0-9_.-]+:)?XResolution>(\\d+)</(?:[A-Za-z0-9_.-]+:)?XResolution>")
+            .findAll(supportedResolutionsBlock)
+            .mapNotNull { it.groupValues[1].toIntOrNull()?.takeIf { dpi -> dpi > 0 } }
+            .distinct()
             .toList()
 
         val colorEntries = xml.substringAfter("<ColorEntries>", "").substringBefore("</ColorEntries>")

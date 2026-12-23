@@ -971,4 +971,46 @@ class LocalIppServerTest {
             queue!!.listActive().contains(job),
         )
     }
+
+    @Test
+    fun `handles Expect 100-continue before reading IPP body`() {
+        val port = start()
+        val body = ByteArrayOutputStream().also {
+            IppOutputStream(it).write(IppPacket(Operation.getPrinterAttributes, 99, operationGroup()))
+        }.toByteArray()
+        Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 3_000
+            val out = socket.getOutputStream()
+            val input = socket.getInputStream()
+            val req = "POST /ipp/print HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "Content-Type: application/ipp\r\n" +
+                "Expect: 100-continue\r\n" +
+                "Content-Length: ${body.size}\r\n" +
+                "Connection: close\r\n\r\n"
+            out.write(req.toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+
+            val interim = readHttpLine(input)
+            assertEquals("HTTP/1.1 100 Continue", interim)
+            assertEquals("", readHttpLine(input))
+
+            out.write(body)
+            out.flush()
+
+            val resp = readIppResponse(input)
+            assertEquals(Status.successfulOk, resp.status)
+            assertEquals(99, resp.requestId)
+        }
+    }
+
+    private fun readHttpLine(input: java.io.InputStream): String {
+        val sb = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b < 0 || b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return sb.toString()
+    }
 }

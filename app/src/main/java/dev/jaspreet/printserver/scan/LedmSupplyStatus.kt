@@ -45,6 +45,9 @@ object LedmSupplyStatus {
                     return SupplyStatus(cartridges = cartridges, sourcePath = path)
                 }
                 lastFailure = IOException("No consumable entries in $path")
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw e
             } catch (e: Exception) {
                 lastFailure = e
             }
@@ -66,7 +69,7 @@ object LedmSupplyStatus {
                 buf.copyOf(n)
             }
             val header = ChunkedHttp.readHeader(reader)
-            if (!header.startsWith("HTTP/1.1 2")) {
+            if (!ChunkedHttp.isSuccess(header)) {
                 throw IOException("HTTP status was ${header.lineSequence().firstOrNull() ?: "unknown"}")
             }
             String(readHttpBody(header, reader), Charsets.UTF_8)
@@ -136,6 +139,7 @@ object LedmSupplyStatus {
         }
         val contentLength = headerValue(header, "Content-Length")?.trim()?.toIntOrNull()
         if (contentLength != null) {
+            if (contentLength < 0) throw IOException("Negative Content-Length: $contentLength")
             return reader.readExactly(contentLength)
         }
         throw IOException("Unsupported supply status response framing")
@@ -144,7 +148,7 @@ object LedmSupplyStatus {
     private fun consumableBlocks(xml: String): List<String> {
         val blocks = mutableListOf<String>()
         val pairedBlock = Regex(
-            "<(?:[A-Za-z0-9_]+:)?(ConsumableInfo|Consumable|Marker)[^>]*>.*?</(?:[A-Za-z0-9_]+:)?\\1>",
+            "<(?:[A-Za-z0-9_.-]+:)?(ConsumableInfo|Consumable|Marker)(?:\\s(?:[^>\"']|\"[^\"]*\"|'[^']*')*)?(?<!/)>.*?</(?:[A-Za-z0-9_.-]+:)?\\1>",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
         )
         pairedBlock.findAll(xml).forEach { blocks += it.value }
@@ -164,7 +168,7 @@ object LedmSupplyStatus {
     private fun firstTagText(xml: String, vararg tags: String): String? {
         for (tag in tags) {
             val match = Regex(
-                "<(?:[A-Za-z0-9_]+:)?$tag(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z0-9_]+:)?$tag>",
+                "<(?:[A-Za-z0-9_.-]+:)?$tag(?:\\s(?:[^>\"']|\"[^\"]*\"|'[^']*')*)?(?<!/)>(.*?)</(?:[A-Za-z0-9_.-]+:)?$tag>",
                 setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
             ).find(xml)
             val value = match?.groupValues?.get(1)?.stripXml()?.trim()
@@ -181,6 +185,16 @@ object LedmSupplyStatus {
 
     private fun String.stripXml(): String =
         replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("&#x([0-9a-fA-F]+);")) { match ->
+                match.groupValues[1].toIntOrNull(16)?.let { code ->
+                    if (Character.isValidCodePoint(code)) String(Character.toChars(code)) else match.value
+                } ?: match.value
+            }
+            .replace(Regex("&#(\\d+);")) { match ->
+                match.groupValues[1].toIntOrNull()?.let { code ->
+                    if (Character.isValidCodePoint(code)) String(Character.toChars(code)) else match.value
+                } ?: match.value
+            }
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -188,7 +202,7 @@ object LedmSupplyStatus {
             .replace("&apos;", "'")
 
     private fun String.toPercent(): Int? =
-        Regex("-?\\d+").find(this)?.value?.toIntOrNull()?.coerceIn(0, 100)
+        Regex("^\\s*(\\d{1,3})\\s*%?\\s*$").find(this)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
 
     private fun String.prettyToken(): String =
         trim()

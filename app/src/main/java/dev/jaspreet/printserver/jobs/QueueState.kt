@@ -23,18 +23,24 @@ object QueueState {
     private val _entries = MutableStateFlow<List<QueueEntry>>(emptyList())
     val entries: StateFlow<List<QueueEntry>> = _entries.asStateFlow()
 
+    private val _retryableIds = MutableStateFlow<Set<Int>>(emptySet())
+    val retryableIds: StateFlow<Set<Int>> = _retryableIds.asStateFlow()
+
     @Volatile private var queue: JobQueue? = null
 
-    fun attach(jobQueue: JobQueue) { queue = jobQueue }
+    fun attach(jobQueue: JobQueue) {
+        queue = jobQueue
+        refresh()
+    }
 
     fun detach() {
         queue = null
         _entries.value = emptyList()
+        _retryableIds.value = emptySet()
     }
 
-    /** Recomputes the visible snapshot from the attached queue's current active jobs.
-     *  Racing with detach() is possible (reads `queue` into a local before detach nulls
-     *  it) but benign — worst case is one stale snapshot, corrected by the next refresh(). */
+    /** Recomputes the visible snapshot from the attached queue's current active jobs
+     *  and retryable ABORTED jobs (side-effect-free for Compose). */
     fun refresh() {
         val q = queue ?: return
         _entries.value = q.listActive().sortedBy { it.id }.map { job ->
@@ -43,16 +49,17 @@ object QueueState {
                 name = job.name,
                 state = job.state,
                 submittedAtMs = job.submittedAtMs,
-                sizeBytes = job.spoolFile.length(),
+                sizeBytes = if (job.spooledBytes > 0L) job.spooledBytes else job.spoolFile.length(),
                 position = q.queuePosition(job.id),
             )
         }
+        _retryableIds.value = q.retryableJobIds()
     }
 
     fun cancel(id: Int): Boolean = queue?.cancel(id) ?: false
 
     fun retry(id: Int): Int? = queue?.retry(id)
 
-    /** True if [id] currently refers to an ABORTED job (i.e. `retry(id)` would succeed). */
-    fun isRetryable(id: Int): Boolean = queue?.get(id)?.state == JobState.ABORTED
+    /** True if [id] currently refers to a retryable ABORTED job (no disk/expiry side effects). */
+    fun isRetryable(id: Int): Boolean = queue?.isRetryable(id) ?: false
 }

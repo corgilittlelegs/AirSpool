@@ -1,0 +1,328 @@
+diff --git hpcups/HPCupsFilter.cpp app/src/main/cpp/hpcups/HPCupsFilter.cpp
+index 35e9f6d..73ccecf 100644
+--- hpcups/HPCupsFilter.cpp
++++ hpcups/HPCupsFilter.cpp
+@@ -36,6 +36,7 @@
+ #include "ImageProcessor.h"
+ #endif
+ 
++#include <limits.h>
+ #include <signal.h>
+ #include <sys/wait.h>
+ #include <sys/utsname.h>
+@@ -511,7 +512,13 @@ DRIVER_ERROR HPCupsFilter::startPage (cups_page_header2_t *cups_header)
+         dbglog("HPCUPS: returning NO_ERROR from startPage\n");
+     }
+ 
+-    m_pPrinterBuffer = new BYTE[cups_header->cupsWidth * 4 + 32];
++    if (cups_header->cupsWidth == 0 || cups_header->cupsWidth > (UINT_MAX - 32) / 4) {
++        dbglog("HPCUPS: invalid cupsWidth %u\n", cups_header->cupsWidth);
++        ppdClose(m_ppd);
++        m_ppd = NULL;
++        return SYSTEM_ERROR;
++    }
++    m_pPrinterBuffer = new BYTE[(size_t)cups_header->cupsWidth * 4 + 32];
+ 
+     return NO_ERROR;
+ }
+@@ -519,6 +526,7 @@ DRIVER_ERROR HPCupsFilter::startPage (cups_page_header2_t *cups_header)
+ int HPCupsFilter::StartPrintJob(int  argc, char *argv[])
+ {
+     int              fd = g_hpcups_input_fd;
++    bool             owns_fd = false;
+     cups_raster_t    *cups_raster;
+     int              err = 0;
+ 
+@@ -575,6 +583,7 @@ int HPCupsFilter::StartPrintJob(int  argc, char *argv[])
+             perror("ERROR: Unable to open raster file - ");
+             return 1;
+         }
++        owns_fd = true;
+     }
+ 
+ 	m_pSys = new SystemServices(m_iLogLevel, m_JA.job_id, m_JA.user_name);
+@@ -585,13 +594,15 @@ int HPCupsFilter::StartPrintJob(int  argc, char *argv[])
+  *  to the printer.
+  */
+ 
++#ifndef __ANDROID__
+     signal(SIGTERM, HPCancelJob);
++#endif
+ 
+     cups_raster = cupsRasterOpen(fd, CUPS_RASTER_READ);
+ 
+     if (cups_raster == NULL) {
+         dbglog("cupsRasterOpen failed, fd = %d\n", fd);
+-        if (fd != 0) {
++        if (owns_fd && fd != 0) {
+             close(fd);
+         }
+         closeFilter();
+@@ -599,7 +610,7 @@ int HPCupsFilter::StartPrintJob(int  argc, char *argv[])
+     }
+ 
+     if ((err = processRasterData(cups_raster))) {
+-        if (fd != 0) {
++        if (owns_fd && fd != 0) {
+             close(fd);
+         }
+ 
+@@ -611,7 +622,7 @@ int HPCupsFilter::StartPrintJob(int  argc, char *argv[])
+         return 1;
+     }
+ 
+-    if (fd != 0) {
++    if (owns_fd && fd != 0) {
+         close(fd);
+     }
+ 
+@@ -627,9 +638,12 @@ int HPCupsFilter::StartPrintJob(int  argc, char *argv[])
+ bool HPCupsFilter::isBlankRaster(BYTE *input_raster, cups_page_header2_t *header)
+ {
+     int length_in_bytes = (int)header->cupsBytesPerLine;
+-    if (input_raster == NULL) {
++    if (input_raster == NULL || length_in_bytes <= 0) {
+         return true;
+     }
++    if (length_in_bytes == 1) {
++        return (header->cupsColorSpace == CUPS_CSPACE_K) ? (*input_raster == 0x00) : (*input_raster == 0xFF);
++    }
+ 
+     if(header->cupsColorSpace == CUPS_CSPACE_K){
+ 	if (*input_raster == 0x00 &&
+@@ -652,9 +666,14 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+     FILE                   *cfp = NULL;
+     BYTE                   *kRaster = NULL;
+     BYTE                   *rgbRaster = NULL;
++    BYTE                   *sgrayRgbRaster = NULL;
++    bool                   allocated_rgbw = false;
++    size_t                 printer_buffer_size = 0;
++    unsigned int           first_page_width = 0;
++    cups_cspace_t          first_page_colorspace = CUPS_CSPACE_W;
+     int                    current_page_number = 0;
+-    cups_page_header2_t    cups_header;
+-    DRIVER_ERROR           err;
++    cups_page_header2_t    cups_header = {};
++    DRIVER_ERROR           err = NO_ERROR;
+     int                    ret_status = 0;
+ 
+     char hpPreProcessedRasterFile[MAX_FILE_PATH_LEN]; //temp file needed to store raster data with swaped pages.
+@@ -688,6 +707,20 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+             if (startPage(&cups_header) != NO_ERROR) {
+                 return JOB_CANCELED;
+             }
++            printer_buffer_size = (size_t)cups_header.cupsWidth * 4 + 32;
++            first_page_width = cups_header.cupsWidth;
++            first_page_colorspace = cups_header.cupsColorSpace;
++            if (cups_header.cupsBytesPerLine == 0 || cups_header.cupsBytesPerLine > printer_buffer_size) {
++                dbglog("HPCUPS: page 1 cupsBytesPerLine %u exceeds buffer %zu\n",
++                       cups_header.cupsBytesPerLine, printer_buffer_size);
++                return JOB_CANCELED;
++            }
++            if (cups_header.cupsColorSpace == CUPS_CSPACE_SW &&
++                (cups_header.cupsBitsPerPixel != 8 || cups_header.cupsBytesPerLine < cups_header.cupsWidth)) {
++                dbglog("HPCUPS: unsupported sGray format (bpp=%u bpl=%u w=%u)\n",
++                       cups_header.cupsBitsPerPixel, cups_header.cupsBytesPerLine, cups_header.cupsWidth);
++                return JOB_CANCELED;
++            }
+ 
+             if (m_JA.pre_process_raster) {
+ 		    	// CC ToDo: Why pSwapedPagesFileName should be sent as a parameter? 
+@@ -703,7 +736,7 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+             }
+ 
+             if (cups_header.cupsColorSpace == CUPS_CSPACE_RGBW) {
+-                rgbRaster = new BYTE[cups_header.cupsWidth * 3];
++                rgbRaster = new BYTE[(size_t)cups_header.cupsWidth * 3];
+                 if (rgbRaster == NULL) {
+                     return ALLOCMEM_ERROR;
+                 }
+@@ -712,15 +745,36 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+                     delete [] rgbRaster;
+                     return ALLOCMEM_ERROR;
+                 }
++                allocated_rgbw = true;
+                 memset (kRaster, 0, cups_header.cupsWidth);
+-                memset (rgbRaster, 0xFF, cups_header.cupsWidth * 3);
++                memset (rgbRaster, 0xFF, (size_t)cups_header.cupsWidth * 3);
++            } else if (cups_header.cupsColorSpace == CUPS_CSPACE_SW) {
++                sgrayRgbRaster = new BYTE[(size_t)cups_header.cupsWidth * 3 + 32];
++                memset (sgrayRgbRaster, 0xFF, (size_t)cups_header.cupsWidth * 3 + 32);
+             }
+         } // end of if(current_page_number == 1)
++        else if (cups_header.cupsBytesPerLine == 0 ||
++                 cups_header.cupsBytesPerLine > printer_buffer_size ||
++                 cups_header.cupsWidth > first_page_width ||
++                 cups_header.cupsColorSpace != first_page_colorspace ||
++                 (cups_header.cupsColorSpace == CUPS_CSPACE_SW &&
++                  (cups_header.cupsBitsPerPixel != 8 || cups_header.cupsBytesPerLine < cups_header.cupsWidth))) {
++            dbglog("HPCUPS: page %d format/size exceeds page 1 allocation (w=%u/%u bpl=%u/%zu cs=%d/%d)\n",
++                   current_page_number, cups_header.cupsWidth, first_page_width,
++                   cups_header.cupsBytesPerLine, printer_buffer_size,
++                   (int)cups_header.cupsColorSpace, (int)first_page_colorspace);
++            ret_status = JOB_CANCELED;
++            break;
++        }
+ 
+         if (cups_header.cupsColorSpace == CUPS_CSPACE_K) {
+             kRaster = m_pPrinterBuffer;
+             rgbRaster = NULL;
+         }
++        else if (cups_header.cupsColorSpace == CUPS_CSPACE_SW) {
++            rgbRaster = sgrayRgbRaster;
++            kRaster = NULL;
++        }
+         else if (cups_header.cupsColorSpace != CUPS_CSPACE_RGBW) {
+             rgbRaster = m_pPrinterBuffer;
+             kRaster = NULL;
+@@ -774,8 +828,13 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+         fprintf(stderr, "PAGE: %d %s\r\n", current_page_number, m_argv[4]);
+         // Iterating through the raster per page
+         bool is_ljmono = strcmp(m_JA.printer_language, "ljmono");
+-        for (int y = 0; y < (int) cups_header.cupsHeight; y++) {
+-            cupsRasterReadPixels (cups_raster, m_pPrinterBuffer, cups_header.cupsBytesPerLine);
++        for (unsigned int y = 0; y < cups_header.cupsHeight; y++) {
++            if (cupsRasterReadPixels (cups_raster, m_pPrinterBuffer, cups_header.cupsBytesPerLine) < cups_header.cupsBytesPerLine) {
++                dbglog("HPCUPS: truncated raster row on page %d row %u\n", current_page_number, y);
++                ret_status = JOB_CANCELED;
++                err = SYSTEM_ERROR;
++                break;
++            }
+             color_raster = rgbRaster;
+             black_raster = kRaster;
+             #ifndef DISABLE_IMAGEPROCESSOR 
+@@ -799,6 +858,19 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+             if (this->isBlankRaster((BYTE *) m_pPrinterBuffer, &cups_header)) {
+                 color_raster = NULL;
+                 black_raster = NULL;
++            } else if (cups_header.cupsColorSpace == CUPS_CSPACE_SW && sgrayRgbRaster != NULL) {
++                // Expand 1-byte sGray pixels to 3-byte RGB so Job::SendRasters never reads
++                // uninitialized heap bytes past cupsBytesPerLine.
++                for (unsigned int x = 0; x < cups_header.cupsWidth; x++) {
++                    BYTE g = m_pPrinterBuffer[x];
++                    sgrayRgbRaster[x * 3] = g;
++                    sgrayRgbRaster[x * 3 + 1] = g;
++                    sgrayRgbRaster[x * 3 + 2] = g;
++                }
++                if (cups_header.cupsWidth < first_page_width) {
++                    memset(sgrayRgbRaster + (size_t)cups_header.cupsWidth * 3, 0xFF,
++                           (size_t)(first_page_width - cups_header.cupsWidth) * 3);
++                }
+             }
+ 
+             extractBlackPixels(&cups_header, black_raster, color_raster);
+@@ -806,6 +878,7 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+             //! Sending Raster bits off to encapsulation
+             err = m_Job.SendRasters (black_raster, color_raster);
+             if (err != NO_ERROR) {
++                ret_status = err;
+                 break;
+             }
+ 
+@@ -831,12 +904,16 @@ int HPCupsFilter::processRasterData(cups_raster_t *cups_raster)
+     }  // while() loop end
+ 
+     //! Remove the old processing band data...
+-    if (cups_header.cupsColorSpace == CUPS_CSPACE_RGBW) {
++    if (allocated_rgbw) {
+         delete [] kRaster;
+         delete [] rgbRaster;
+         kRaster = NULL;
+         rgbRaster = NULL;
+     }
++    if (sgrayRgbRaster != NULL) {
++        delete [] sgrayRgbRaster;
++        sgrayRgbRaster = NULL;
++    }
+ 
+    #ifndef DISABLE_IMAGEPROCESSOR
+ 	   if(strncmp(m_JA.printer_platform, "ljzjstream",10) == 0)
+diff --git hpcups/Job.cpp app/src/main/cpp/hpcups/Job.cpp
+index a3bdcb9..ada5509 100644
+--- hpcups/Job.cpp
++++ hpcups/Job.cpp
+@@ -74,6 +74,17 @@ DRIVER_ERROR Job::Init(SystemServices *pSystemServices, JobAttributes *job_attrs
+     m_pEncap = encap_intf;
+     m_pSys = pSystemServices;
+ 
++    // Reset per-job raster counters and scratch buffers because this Job instance is
++    // reused across jobs inside the persistent Android :renderer process.
++    skipcount = 0;
++    m_bDataSent = false;
++    m_iRaster = 0;
++    m_iBlanks = 0;
++    if (m_pBlackRaster) {
++        delete [] m_pBlackRaster;
++        m_pBlackRaster = NULL;
++    }
++
+     //m_job_attributes = job_attrs;
+     memcpy(&m_job_attributes, job_attrs, sizeof(m_job_attributes));
+ 
+@@ -289,11 +300,14 @@ DRIVER_ERROR Job::Configure()
+ 
+ DRIVER_ERROR Job::setBlackRaster()
+ {
+-    if (!m_pBlackRaster) {
+-        m_pBlackRaster = new BYTE[m_job_attributes.media_attributes.printable_width];
+-        NEWCHECK(m_pBlackRaster);
++    if (m_pBlackRaster) {
++        delete [] m_pBlackRaster;
++        m_pBlackRaster = NULL;
+     }
+-    memset(m_pBlackRaster, 0, m_job_attributes.media_attributes.printable_width);
++    size_t size = (size_t)m_job_attributes.media_attributes.printable_width;
++    m_pBlackRaster = new BYTE[size];
++    NEWCHECK(m_pBlackRaster);
++    memset(m_pBlackRaster, 0, size);
+ 
+     return NO_ERROR;
+ } //setBlackRaster
+@@ -301,9 +315,10 @@ DRIVER_ERROR Job::setBlackRaster()
+ DRIVER_ERROR Job::setBlankRaster()
+ {
+     if (m_pBlankRaster) {
+-        delete m_pBlankRaster;
++        delete [] m_pBlankRaster;
++        m_pBlankRaster = NULL;
+     }
+-    size_t    size = m_job_attributes.media_attributes.printable_width * 3;
++    size_t    size = (size_t)m_job_attributes.media_attributes.printable_width * 3;
+     m_pBlankRaster = new BYTE[size];
+     NEWCHECK(m_pBlankRaster);
+     memset(m_pBlankRaster, 0xFF, size);
+diff --git hpcups/SystemServices.cpp app/src/main/cpp/hpcups/SystemServices.cpp
+index 425f869..7a55885 100644
+--- hpcups/SystemServices.cpp
++++ hpcups/SystemServices.cpp
+@@ -28,6 +28,8 @@
+   THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ \*****************************************************************************/
+ 
++#include <errno.h>
++#include <unistd.h>
+ #include "CommonDefinitions.h"
+ #include "SystemServices.h"
+ #include "utils.h"
+@@ -65,7 +67,20 @@ DRIVER_ERROR SystemServices::Send(const BYTE *pData, int iLength)
+ 
+     if ( !(m_iLogLevel & DONT_SEND_TO_BACKEND) )
+     {
+-        write (g_hpcups_output_fd, pData, iLength);
++        size_t remaining = (iLength > 0) ? (size_t)iLength : 0;
++        const BYTE *cursor = pData;
++        while (remaining > 0) {
++            ssize_t written = write(g_hpcups_output_fd, cursor, remaining);
++            if (written < 0) {
++                if (errno == EINTR) continue;
++                return SYSTEM_ERROR;
++            }
++            if (written == 0) {
++                return SYSTEM_ERROR;
++            }
++            cursor += written;
++            remaining -= (size_t)written;
++        }
+     }
+ 
+     return NO_ERROR;

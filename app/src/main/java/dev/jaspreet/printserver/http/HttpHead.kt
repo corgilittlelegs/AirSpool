@@ -36,7 +36,7 @@ class HttpHead(val startLine: String, headers: List<Pair<String, String>>) {
         private const val MAX_LINE_LENGTH = 8192
 
         /** Maximum number of headers accepted before a blank line. */
-        private const val MAX_HEADER_COUNT = 100
+        const val MAX_HEADER_COUNT = 100
 
         /** Returns null if the stream is at EOF before any byte of the start line. */
         fun parse(input: InputStream): HttpHead? {
@@ -48,19 +48,32 @@ class HttpHead(val startLine: String, headers: List<Pair<String, String>>) {
                 if (list.size >= MAX_HEADER_COUNT) throw IOException("Too many headers (max $MAX_HEADER_COUNT)")
                 val idx = line.indexOf(':')
                 if (idx <= 0) throw IOException("Malformed header: $line")
-                list += line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+                val name = line.substring(0, idx)
+                if (name.any { it == ' ' || it == '\t' }) {
+                    throw IOException("Whitespace in header name: $line")
+                }
+                list += name to line.substring(idx + 1).trim()
             }
             return HttpHead(start, list)
         }
 
-        /** Reads one CRLF- (or LF-) terminated line; null on EOF at line start. */
+        /** Reads one CRLF- (or LF-) terminated line; null on EOF at line start.
+         *  Rejects bare or repeated CR bytes so clients cannot bypass [MAX_LINE_LENGTH]
+         *  or smuggle split tokens across CR stripping. */
         fun readLine(input: InputStream): String? {
             val sb = StringBuilder()
+            var pendingCr = false
             while (true) {
                 val c = input.read()
-                if (c == -1) return if (sb.isEmpty()) null else sb.toString()
+                if (c == -1) {
+                    if (pendingCr) throw IOException("Unexpected EOF after CR")
+                    return if (sb.isEmpty()) null else sb.toString()
+                }
                 if (c == '\n'.code) return sb.toString()
-                if (c != '\r'.code) {
+                if (pendingCr) throw IOException("Bare CR inside HTTP line")
+                if (c == '\r'.code) {
+                    pendingCr = true
+                } else {
                     if (sb.length >= MAX_LINE_LENGTH) throw IOException("Line exceeds max length ($MAX_LINE_LENGTH)")
                     sb.append(c.toChar())
                 }

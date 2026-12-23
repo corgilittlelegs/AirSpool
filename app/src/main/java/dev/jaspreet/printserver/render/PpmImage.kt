@@ -31,6 +31,8 @@ class PpmImage(val width: Int, val height: Int, val rgb: ByteArray) {
             return PpmImage(width, height, rgb)
         }
 
+        private const val MAX_HEADER_TOKEN_LENGTH = 64
+
         /** Whitespace-delimited token reader that skips '#' comment lines. */
         private fun nextToken(input: InputStream): String {
             val sb = StringBuilder()
@@ -39,7 +41,12 @@ class PpmImage(val width: Int, val height: Int, val rgb: ByteArray) {
                 when {
                     c == '#'.code -> while (c != -1 && c != '\n'.code) c = input.read()
                     Character.isWhitespace(c) -> if (sb.isNotEmpty()) return sb.toString()
-                    else -> sb.append(c.toChar())
+                    else -> {
+                        if (sb.length >= MAX_HEADER_TOKEN_LENGTH) {
+                            throw IOException("PPM header token exceeds $MAX_HEADER_TOKEN_LENGTH bytes")
+                        }
+                        sb.append(c.toChar())
+                    }
                 }
                 c = input.read()
             }

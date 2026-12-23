@@ -61,18 +61,23 @@ import kotlin.concurrent.thread
 
 class ServerService : Service() {
 
-    private var pool: ChannelPool? = null
-    private var ippServer: IppRelayServer? = null
-    private var rawRelay: Raw9100Relay? = null
-    private var legacyTransport: UsbTransport? = null
-    private var legacySession: LegacyPrinterSession? = null
-    private var advertiser: DiscoveryAdvertiser? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var jobQueue: JobQueue? = null
-    private var localIppServer: LocalIppServer? = null
-    private var localEsclServer: LocalEsclServer? = null
-    private var clientAccessGate: ClientAccessGate = ClientAccessGate.ALLOW_ALL
+    @Volatile private var pool: ChannelPool? = null
+    @Volatile private var ippServer: IppRelayServer? = null
+    @Volatile private var rawRelay: Raw9100Relay? = null
+    @Volatile private var legacyTransport: UsbTransport? = null
+    @Volatile private var legacySession: LegacyPrinterSession? = null
+    @Volatile private var advertiser: DiscoveryAdvertiser? = null
+    @Volatile private var wakeLock: PowerManager.WakeLock? = null
+    private val wakeLockLock = Any()
+    @Volatile private var jobQueue: JobQueue? = null
+    @Volatile private var localIppServer: LocalIppServer? = null
+    @Volatile private var localEsclServer: LocalEsclServer? = null
+    @Volatile private var clientAccessGate: ClientAccessGate = ClientAccessGate.ALLOW_ALL
     private val pipelineActive = AtomicBoolean(false)
+    private val shutdownRequested = AtomicBoolean(false)
+    private val lifecycleLock = Any()
+    @Volatile private var startupThread: Thread? = null
+    @Volatile private var preserveStatusOnDestroy = false
     @Volatile private var servedDeviceId: Int? = null
 
     private val detachReceiver = object : BroadcastReceiver() {
@@ -86,6 +91,7 @@ class ServerService : Service() {
                 // Some other peripheral on the same hub detached — the served printer is still connected.
                 return
             }
+            preserveStatusOnDestroy = true
             update { ServerStatus(message = "Printer disconnected") }
             stopSelf()
         }
@@ -132,13 +138,15 @@ class ServerService : Service() {
         // (MainActivity) BEFORE it ever calls startForegroundService(), not here.
         startForeground(NOTIFICATION_ID, buildNotification("Starting print server…"))
         if (pipelineActive.compareAndSet(false, true)) {
-            thread(name = "pipeline-start") { startPipeline() }
+            shutdownRequested.set(false)
+            startupThread = thread(name = "pipeline-start") { startPipeline() }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startPipeline() {
         try {
+            if (isShuttingDown()) return
             val usb = UsbPrinterManager(this)
             val device = usb.findPrinter()
                 ?: return fail("No USB printer connected")
@@ -147,12 +155,17 @@ class ServerService : Service() {
                 return fail("Grant the USB permission dialog, then toggle the server on again")
             }
             val deviceIdInfo = DeviceId.parse(usb.readDeviceId(device))
+            if (isShuttingDown()) return
             val bindAddr = WifiAddress.get(this)
                 ?: return fail("Wi-Fi is not connected")
             val name = device.productName ?: "USB Printer"
             servedDeviceId = device.deviceId
 
             val ippTransports = usb.openIppTransports(device)
+            if (isShuttingDown()) {
+                ippTransports.forEach { runCatching { it.close() } }
+                return
+            }
             if (ippTransports.isNotEmpty()) {
                 startIppPipeline(name, ippTransports, bindAddr, device, deviceIdInfo)
             } else {
@@ -174,10 +187,18 @@ class ServerService : Service() {
                 startLegacyPipeline(usb, device, bindAddr, deviceIdInfo, profile)
             }
         } catch (e: Exception) {
+            if (isShuttingDown()) {
+                stopPipeline()
+                return
+            }
             Log.e(TAG, "Pipeline start failed", e)
             fail(e.message ?: "Unknown startup error")
+        } finally {
+            startupThread = null
         }
     }
+
+    private fun isShuttingDown(): Boolean = shutdownRequested.get() || Thread.currentThread().isInterrupted
 
     private fun startIppPipeline(
         name: String,
@@ -188,20 +209,33 @@ class ServerService : Service() {
     ) {
         val channelPool = ChannelPool(transports).also { pool = it }
         channelPool.onAllChannelsDead = {
+            preserveStatusOnDestroy = true
             update { ServerStatus(message = "Printer stopped responding — replug it") }
             stopSelf()
         }
         val info = PrinterQuery.getAttributes(channelPool)
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
+        }
         val monitor = object : ActivityMonitor {
-            override fun begin() { wakeLock?.acquire(10 * 60 * 1000L) }
-            override fun end() { if (wakeLock?.isHeld == true) wakeLock?.release() }
+            override fun begin() = acquireWakeLock(10 * 60 * 1000L)
+            override fun end() = releaseWakeLock()
         }
         val server = IppRelayServer(
             IPP_PORT, channelPool, monitor, clientAccessGate = clientAccessGate,
         ).also { ippServer = it }
         server.start(bindAddr)
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
+        }
         advertiser = NsdAdvertiser(this).also {
             it.advertiseIpp(info.makeAndModel, IPP_PORT, TxtRecords.forIpp(info))
+        }
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
         }
         update {
             it.copy(
@@ -234,9 +268,10 @@ class ServerService : Service() {
         val pipeline = RendererProcessPipeline(this, profileId = profile.id)
         val spoolDir = File(cacheDir, "spool")
         JobQueue.cleanStaleSpool(spoolDir.apply { mkdirs() }) // drop leftovers from a run killed mid-job
-        // Unlike ActivityLog's 200-entry cap, this map has none — it's fine because it's
-        // scoped to one startLegacyPipeline run (one sharing session), not the process lifetime.
+        // Clean any PPM scratch directories left behind if the :renderer process was killed mid-PDF.
+        File(cacheDir, "render-tmp").deleteRecursively()
         val jobActivityIds = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        val wakeLockedJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
         // One session per pipeline run, shared by JobQueue's rendered-job writes and
         // Raw9100Relay's raw-client writes so the two can never interleave on the real USB
         // bulk-OUT endpoint — see LegacyPrinterSession.
@@ -244,10 +279,19 @@ class ServerService : Service() {
         val queue = JobQueue(
             pipeline, legacySession,
             onPipelineStuck = {
+                preserveStatusOnDestroy = true
                 update { ServerStatus(message = "Rendering got stuck — restart the app to recover") }
                 stopSelf()
             },
             onJobStateChanged = { job ->
+                if (job.state == dev.jaspreet.printserver.jobs.JobState.PROCESSING) {
+                    if (wakeLockedJobs.add(job.id)) acquireWakeLock(10 * 60 * 1000L)
+                } else if (job.state == dev.jaspreet.printserver.jobs.JobState.COMPLETED ||
+                    job.state == dev.jaspreet.printserver.jobs.JobState.ABORTED ||
+                    job.state == dev.jaspreet.printserver.jobs.JobState.CANCELED
+                ) {
+                    if (wakeLockedJobs.remove(job.id)) releaseWakeLock()
+                }
                 val status = job.state.toActivityStatus()
                 // computeIfAbsent (not getOrPut — that's a plain get-then-put on a
                 // ConcurrentHashMap, not atomic) because JobQueue.submit() enqueues the job
@@ -279,6 +323,10 @@ class ServerService : Service() {
             java.net.URI.create("ipp://${bindAddr.hostAddress}:$IPP_PORT/ipp/print"),
         )
         val supplyResult = querySupplyStatusWithRetry(usb, device)
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
+        }
         val ipp = LocalIppServer(
             IPP_PORT,
             caps,
@@ -300,7 +348,15 @@ class ServerService : Service() {
         // query succeeds, start the eSCL server on it. A missing scan interface or a
         // failed capability query just means this printer doesn't support (or we can't
         // yet drive) scanning -- the print pipeline above must not be affected.
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
+        }
         var scanResult = queryScanCapabilitiesWithRetry(usb, device)
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
+        }
         var liveScanCapabilities = scanResult.capabilities
         var scanState = if (liveScanCapabilities != null) ScanState.READY else ScanState.UNAVAILABLE
         var scanFailureReason = scanResult.failureReason
@@ -315,6 +371,10 @@ class ServerService : Service() {
                     capabilities = liveScanCapabilities,
                     spoolDir = spoolDir,
                     performScan = { resolution, colorMode, brightness, contrast, output ->
+                        if (isShuttingDown()) {
+                            throw java.io.IOException("Server is shutting down")
+                        }
+                        acquireWakeLock(15 * 60 * 1000L)
                         update {
                             it.copy(
                                 scanState = ScanState.SCANNING,
@@ -326,52 +386,54 @@ class ServerService : Service() {
                                 ),
                             )
                         }
+                        var transientBusy = false
                         try {
-                            // Closing the legacy print transport must never race a JobQueue
-                            // or Raw9100Relay write in progress on it (see LegacyPrinterSession
-                            // class doc) — route the closure through legacySession's own lock
-                            // rather than a separate usbIoLock, so "a write is in progress" and
-                            // "the transport is being closed for a scan" can never be true at
-                            // the same time. A scan request is interactive (a user is waiting
-                            // at their scanner app), so — matching Raw9100Relay's policy of a
-                            // bounded wait rather than blocking indefinitely behind a large
-                            // print job — reuse the same DEFAULT_TIMEOUT_MS bound instead of
-                            // waiting forever.
                             val closed = legacySession.tryWriteExclusive(
                                 "scan", LegacyPrinterSession.DEFAULT_TIMEOUT_MS,
                             ) { closeLegacyTransportForScan() }
                             if (closed == null) {
+                                transientBusy = true
                                 throw java.io.IOException(
                                     "Printer busy with an active print job — try scanning again in a moment",
                                 )
                             }
                             scanWithCandidateFallback(usb, device, output, resolution, colorMode, brightness, contrast)
                             val outputBytes = output.length()
-                            update {
-                                it.copy(
-                                    scanState = ScanState.READY,
-                                    scanFailureReason = null,
-                                    scanProgress = ScanProgress(
-                                        phase = ScanProgressPhase.READY,
-                                        resolution = resolution,
-                                        colorMode = colorMode,
-                                        startedAtMs = it.scanProgress?.startedAtMs ?: System.currentTimeMillis(),
-                                        outputBytes = outputBytes,
-                                    ),
-                                )
+                            if (!isShuttingDown()) {
+                                update {
+                                    it.copy(
+                                        scanState = ScanState.READY,
+                                        scanFailureReason = null,
+                                        scanProgress = ScanProgress(
+                                            phase = ScanProgressPhase.READY,
+                                            resolution = resolution,
+                                            colorMode = colorMode,
+                                            startedAtMs = it.scanProgress?.startedAtMs ?: System.currentTimeMillis(),
+                                            outputBytes = outputBytes,
+                                        ),
+                                    )
+                                }
                             }
                         } catch (e: Exception) {
                             val reason = e.message ?: e.javaClass.simpleName
-                            update {
-                                it.copy(
-                                    scanState = ScanState.FAILED,
-                                    scanFailureReason = reason,
-                                    scanProgress = it.scanProgress?.copy(
-                                        phase = ScanProgressPhase.FAILED,
-                                    ),
-                                )
+                            if (!isShuttingDown()) {
+                                update {
+                                    it.copy(
+                                        // Keep scanner READY on transient lock contention so UI
+                                        // doesn't latch FAILED when a print job finishes.
+                                        scanState = if (transientBusy) ScanState.READY else ScanState.FAILED,
+                                        scanFailureReason = reason,
+                                        scanProgress = if (transientBusy) {
+                                            it.scanProgress?.copy(phase = ScanProgressPhase.READY)
+                                        } else {
+                                            it.scanProgress?.copy(phase = ScanProgressPhase.FAILED)
+                                        },
+                                    )
+                                }
                             }
                             throw e
+                        } finally {
+                            releaseWakeLock()
                         }
                     },
                     defaultToneSettings = { ScanToneSettingsState.settings.value },
@@ -386,6 +448,10 @@ class ServerService : Service() {
             }
         }
 
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
+        }
         advertiser = NsdAdvertiser(this).also {
             // Raw 9100 (_pdl-datastream._tcp) is deliberately NOT advertised over mDNS
             // here: a second Bonjour service type under the same instance name made
@@ -398,6 +464,10 @@ class ServerService : Service() {
             if (liveScanCapabilities != null) {
                 it.advertiseEscl(caps.makeAndModel, ESCL_PORT, EsclTxtRecords.forEscl(liveScanCapabilities, caps.makeAndModel))
             }
+        }
+        if (isShuttingDown()) {
+            stopPipeline()
+            return
         }
         val hostAddress = bindAddr.hostAddress ?: "unknown"
         update {
@@ -427,6 +497,7 @@ class ServerService : Service() {
         resolution: Int,
         colorMode: ScanColorMode,
     ) {
+        if (isShuttingDown()) return
         update {
             val current = it.scanProgress
             it.copy(
@@ -498,6 +569,9 @@ class ServerService : Service() {
                 )
                 Log.i(TAG, "scan_diag candidate=${candidate.label} result=success")
                 return
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw e
             } catch (e: Exception) {
                 lastFailure = e
                 Log.w(TAG, "scan_diag candidate=${candidate.label} result=failure reason=${e.message ?: e.javaClass.simpleName}", e)
@@ -682,6 +756,8 @@ class ServerService : Service() {
         model: String? = null,
         unsupportedDevice: Boolean = false,
     ) {
+        if (isShuttingDown()) return
+        preserveStatusOnDestroy = true
         update {
             ServerStatus(
                 message = message,
@@ -694,7 +770,7 @@ class ServerService : Service() {
         stopSelf()
     }
 
-    private fun stopPipeline() {
+    private fun stopPipeline() = synchronized(lifecycleLock) {
         advertiser?.stopAll(); advertiser = null
         ippServer?.stop(); ippServer = null
         localIppServer?.stop(); localIppServer = null
@@ -732,11 +808,35 @@ class ServerService : Service() {
         }
     }
 
+    private fun acquireWakeLock(timeoutMs: Long) {
+        synchronized(wakeLockLock) {
+            wakeLock?.acquire(timeoutMs)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        synchronized(wakeLockLock) {
+            if (wakeLock?.isHeld == true) {
+                runCatching { wakeLock?.release() }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        shutdownRequested.set(true)
+        startupThread?.interrupt()
         stopPipeline()
         runCatching { unregisterReceiver(detachReceiver) }
-        while (wakeLock?.isHeld == true) wakeLock?.release()
-        update { ServerStatus() }
+        synchronized(wakeLockLock) {
+            while (wakeLock?.isHeld == true) {
+                runCatching { wakeLock?.release() }
+            }
+        }
+        if (preserveStatusOnDestroy) {
+            update { it.copy(running = false, ip = null, port = null, scanPort = null, connectedAt = null) }
+        } else {
+            update { ServerStatus() }
+        }
         ActivityLog.clear()
         super.onDestroy()
     }

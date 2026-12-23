@@ -45,55 +45,65 @@ class Raw9100Relay(
         val clientAddress = client.inetAddress?.hostAddress
         if (!clientAccessGate.allows(clientAddress, NetworkService.RAW_PRINT)) return
         currentClient = client
-        client.soTimeout = 60_000
-        // Acquired once for the whole connection (not per chunk): a raw-9100 session is one
-        // logical print stream from the printer's point of view, so once it wins the lock it
-        // holds the transport exclusively until the client disconnects — a JobQueue job must
-        // not be able to squeeze a chunk in between two of this client's writes either.
-        // If a Tier 2 job is already mid-write, wait briefly rather than corrupt the stream
-        // by writing concurrently, and give up (closing the connection) if it doesn't free up.
-        val result = legacySession.tryWriteExclusive("raw-9100 client (${client.inetAddress?.hostAddress})") { transport ->
-            val buf = ByteArray(65536)
-            val input = client.getInputStream()
-            val startedAt = System.currentTimeMillis()
-            var totalBytes = 0L
+        try {
             try {
-                while (true) {
-                    if (!clientAccessGate.allows(clientAddress, NetworkService.RAW_PRINT)) {
-                        Log.i(TAG, "raw 9100 client access revoked, closing")
-                        break
-                    }
-                    if (System.currentTimeMillis() - startedAt > maxSessionMs) {
-                        Log.w(TAG, "raw 9100 client exceeded ${maxSessionMs}ms session cap, closing")
-                        break
-                    }
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    totalBytes += n
-                    if (totalBytes > maxSessionBytes) {
-                        Log.w(TAG, "raw 9100 client exceeded ${maxSessionBytes} byte session cap, closing")
-                        break
-                    }
-                    transport.write(buf, 0, n)
-                }
+                client.soTimeout = 60_000
             } catch (_: IOException) {
-                // client gone or printer stalled; drop the connection
+                return
             }
+            // Acquired once for the whole connection (not per chunk): a raw-9100 session is one
+            // logical print stream from the printer's point of view, so once it wins the lock it
+            // holds the transport exclusively until the client disconnects — a JobQueue job must
+            // not be able to squeeze a chunk in between two of this client's writes either.
+            // If a Tier 2 job is already mid-write, wait briefly rather than corrupt the stream
+            // by writing concurrently, and give up (closing the connection) if it doesn't free up.
+            val result = legacySession.tryWriteExclusive("raw-9100 client (${client.inetAddress?.hostAddress})") { transport ->
+                val buf = ByteArray(65536)
+                val input = client.getInputStream()
+                val startedAtNanos = System.nanoTime()
+                var totalBytes = 0L
+                try {
+                    while (true) {
+                        if (!clientAccessGate.allows(clientAddress, NetworkService.RAW_PRINT)) {
+                            Log.i(TAG, "raw 9100 client access revoked, closing")
+                            break
+                        }
+                        if ((System.nanoTime() - startedAtNanos) / 1_000_000L > maxSessionMs) {
+                            Log.w(TAG, "raw 9100 client exceeded ${maxSessionMs}ms session cap, closing")
+                            break
+                        }
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        totalBytes += n
+                        if (totalBytes > maxSessionBytes) {
+                            Log.w(TAG, "raw 9100 client exceeded ${maxSessionBytes} byte session cap, closing")
+                            break
+                        }
+                        transport.write(buf, 0, n)
+                    }
+                } catch (_: IOException) {
+                    // client gone or printer stalled; drop the connection
+                }
+            }
+            if (result == null) {
+                Log.w(
+                    TAG,
+                    "raw 9100 client connection rejected: legacy printer transport busy with an active print job",
+                )
+                try { client.close() } catch (_: IOException) {}
+            }
+        } finally {
+            currentClient = null
         }
-        if (result == null) {
-            Log.w(
-                TAG,
-                "raw 9100 client connection rejected: legacy printer transport busy with an active print job",
-            )
-            try { client.close() } catch (_: IOException) {}
-        }
-        currentClient = null
     }
 
     fun stop() {
         try { serverSocket?.close() } catch (_: IOException) {}
         try { currentClient?.close() } catch (_: IOException) {}
         executor.shutdownNow()
+        try { executor.awaitTermination(5_000, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     companion object {

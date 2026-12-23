@@ -19,6 +19,14 @@ import java.net.URI
 
 /** One-time Get-Printer-Attributes over an IPP-USB channel; feeds mDNS TXT and the UI. */
 object PrinterQuery {
+    private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
+
+    private class BoundedByteArrayOutputStream(private val limit: Long) : ByteArrayOutputStream() {
+        private var total = 0L
+        override fun write(b: Int) { total++; check(); super.write(b) }
+        override fun write(b: ByteArray, off: Int, len: Int) { total += len; check(); super.write(b, off, len) }
+        private fun check() { if (total > limit) throw IOException("Printer attribute response exceeded $limit bytes") }
+    }
 
     fun getAttributes(pool: ChannelPool): PrinterInfo {
         val ippBody = buildRequestBytes()
@@ -33,10 +41,29 @@ object PrinterQuery {
             channel.write(http, 0, http.size)
             channel.write(ippBody, 0, ippBody.size)
             val input = BufferedInputStream(UsbTransportInputStream(channel))
-            val head = HttpHead.parse(input) ?: throw IOException("No response to attribute query")
-            val body = ByteArrayOutputStream()
+            var head: HttpHead
+            var interim = 0
+            while (true) {
+                head = HttpHead.parse(input) ?: throw IOException("No response to attribute query")
+                val code = head.startLine.split(' ').getOrNull(1)?.toIntOrNull()
+                if (code != null && code in 100..199 && code != 101) {
+                    if (++interim > 8) throw IOException("Too many interim responses to attribute query")
+                    continue
+                }
+                break
+            }
+            val statusCode = head.startLine.split(' ').getOrNull(1)?.toIntOrNull()
+            if (statusCode == null || statusCode !in 200..299) {
+                throw IOException("Attribute query returned HTTP ${head.startLine}")
+            }
+            val body = BoundedByteArrayOutputStream(MAX_RESPONSE_BYTES)
             BodyCopier.copy(head, input, body)
             val packet = IppInputStream(ByteArrayInputStream(body.toByteArray())).readPacket()
+            if (packet.status != com.hp.jipp.model.Status.successfulOk &&
+                packet.status != com.hp.jipp.model.Status.successfulOkIgnoredOrSubstitutedAttributes
+            ) {
+                throw IOException("Attribute query returned IPP status ${packet.status}")
+            }
             val info = parse(packet)
             pool.release(channel)
             return info

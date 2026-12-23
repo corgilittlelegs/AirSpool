@@ -39,7 +39,7 @@ object EsclXml {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
             "<scan:ScannerCapabilities xmlns:scan=\"$SCAN_NS\" xmlns:pwg=\"$PWG_NS\">" +
             "<pwg:Version>2.0</pwg:Version>" +
-            "<pwg:MakeAndModel>$makeAndModel</pwg:MakeAndModel>" +
+            "<pwg:MakeAndModel>${escapeXml(makeAndModel)}</pwg:MakeAndModel>" +
             "<scan:Platen><scan:PlatenInputCaps>" +
             "<scan:MinWidth>50</scan:MinWidth><scan:MinHeight>50</scan:MinHeight>" +
             "<scan:MaxWidth>${caps.maxWidth}</scan:MaxWidth><scan:MaxHeight>${caps.maxHeight}</scan:MaxHeight>" +
@@ -56,32 +56,33 @@ object EsclXml {
     }
 
     fun parseScanSettings(xml: String): EsclScanSettings {
-        val resolution = intElement(xml, "XResolution")
-        val colorMode = when {
-            xml.contains("<scan:ColorMode>RGB24</scan:ColorMode>") -> ScanColorMode.COLOR
-            xml.contains("<scan:ColorMode>Grayscale8</scan:ColorMode>") -> ScanColorMode.GRAYSCALE
-            xml.contains("<ColorMode>RGB24</ColorMode>") -> ScanColorMode.COLOR
-            xml.contains("<ColorMode>Grayscale8</ColorMode>") -> ScanColorMode.GRAYSCALE
+        val cleaned = stripComments(xml)
+        val resolution = intElement(cleaned, "XResolution")
+        val colorModeValue = stringElement(cleaned, "ColorMode")
+        val colorMode = when (colorModeValue) {
+            "RGB24" -> ScanColorMode.COLOR
+            "Grayscale8" -> ScanColorMode.GRAYSCALE
             else -> null
         }
         return EsclScanSettings(
             resolution = resolution,
             colorMode = colorMode,
-            brightness = intElement(xml, "Brightness"),
-            contrast = intElement(xml, "Contrast"),
+            brightness = intElement(cleaned, "Brightness"),
+            contrast = intElement(cleaned, "Contrast"),
         )
     }
 
     fun scannerStatus(jobs: List<EsclJobInfo>): String {
         val state = if (jobs.any { it.state == "Processing" }) "Processing" else "Idle"
         val jobEntries = jobs.joinToString("") { job ->
-            "<scan:JobInfo><pwg:JobUri>/eSCL/ScanJobs/${job.id}</pwg:JobUri>" +
-                "<pwg:JobUuid>urn:uuid:${job.id}</pwg:JobUuid>" +
+            val safeId = escapeXml(job.id)
+            "<scan:JobInfo><pwg:JobUri>/eSCL/ScanJobs/$safeId</pwg:JobUri>" +
+                "<pwg:JobUuid>urn:uuid:$safeId</pwg:JobUuid>" +
                 "<scan:Age>${job.ageSeconds}</scan:Age>" +
                 "<pwg:ImagesCompleted>${job.imagesCompleted}</pwg:ImagesCompleted>" +
                 "<pwg:ImagesToTransfer>${job.imagesToTransfer}</pwg:ImagesToTransfer>" +
-                "<pwg:JobState>${job.state}</pwg:JobState>" +
-                "<pwg:JobStateReasons><pwg:JobStateReason>${job.stateReason}</pwg:JobStateReason></pwg:JobStateReasons>" +
+                "<pwg:JobState>${escapeXml(job.state)}</pwg:JobState>" +
+                "<pwg:JobStateReasons><pwg:JobStateReason>${escapeXml(job.stateReason)}</pwg:JobStateReason></pwg:JobStateReasons>" +
                 "</scan:JobInfo>"
         }
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
@@ -105,10 +106,29 @@ object EsclXml {
             "<scan:Step>1</scan:Step>" +
             "</scan:$name>"
 
-    private fun intElement(xml: String, name: String): Int? =
-        Regex("<(?:[A-Za-z0-9_]+:)?$name>(-?\\d+)</(?:[A-Za-z0-9_]+:)?$name>")
+    private fun stripComments(xml: String): String =
+        xml.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+
+    private fun escapeXml(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&apos;")
+                else -> append(ch)
+            }
+        }
+    }
+
+    private fun stringElement(xml: String, name: String): String? =
+        Regex("<(?:[A-Za-z0-9_.-]+:)?$name(?:\\s[^>]*)?>\\s*([^<]+?)\\s*</(?:[A-Za-z0-9_.-]+:)?$name>")
             .find(xml)
             ?.groupValues
             ?.get(1)
-            ?.toIntOrNull()
+            ?.trim()
+
+    private fun intElement(xml: String, name: String): Int? =
+        stringElement(xml, name)?.toIntOrNull()
 }

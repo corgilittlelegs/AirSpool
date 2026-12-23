@@ -27,7 +27,7 @@ class GhostscriptRenderer(private val dpi: Int = 300, private val maxPages: Int 
         // directory instead. Single-file (non-pattern) callers keep the
         // original exact-file check.
         val producedSomething = if (outPpm.name.contains('%')) {
-            outPpm.parentFile?.listFiles { f -> f.name.endsWith(".ppm") }?.isNotEmpty() == true
+            outPpm.parentFile?.listFiles { f -> f.name.endsWith(".ppm") && f.length() > 0L }?.isNotEmpty() == true
         } else {
             outPpm.exists() && outPpm.length() > 0L
         }

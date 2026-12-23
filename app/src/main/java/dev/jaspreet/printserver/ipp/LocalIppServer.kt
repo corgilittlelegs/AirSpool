@@ -15,7 +15,9 @@ import com.hp.jipp.model.Types
 import dev.jaspreet.printserver.http.BodyReader
 import dev.jaspreet.printserver.http.BodyTooLargeException
 import dev.jaspreet.printserver.http.DecodedBodyInputStream
+import dev.jaspreet.printserver.http.HttpBodyFraming
 import dev.jaspreet.printserver.http.HttpHead
+import dev.jaspreet.printserver.http.bodyFraming
 import dev.jaspreet.printserver.jobs.ColorMode
 import dev.jaspreet.printserver.jobs.JobQueue
 import dev.jaspreet.printserver.jobs.JobQueueCapacityException
@@ -52,6 +54,7 @@ class LocalIppServer(
     private val clientAccessGate: ClientAccessGate = ClientAccessGate.ALLOW_ALL,
 ) {
     @Volatile private var serverSocket: ServerSocket? = null
+    private val activeSockets = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
     private val executor = Executors.newCachedThreadPool()
 
     // Same rationale as IppRelayServer: bound thread growth from concurrent
@@ -79,48 +82,76 @@ class LocalIppServer(
     }
 
     private fun handleClient(client: Socket) {
-        client.soTimeout = 30_000
         val clientAddress = client.inetAddress?.hostAddress
+        activeSockets.add(client)
+        try {
         client.use {
-            val cin = BufferedInputStream(client.getInputStream())
-            val cout = BufferedOutputStream(client.getOutputStream())
+            val cin: BufferedInputStream
+            val cout: BufferedOutputStream
+            try {
+                client.soTimeout = 30_000
+                cin = BufferedInputStream(client.getInputStream())
+                cout = BufferedOutputStream(client.getOutputStream())
+            } catch (_: IOException) {
+                return
+            }
             while (true) {
                 val head = try { HttpHead.parse(cin) ?: break } catch (_: IOException) { break }
                 if (!clientAccessGate.allows(clientAddress, NetworkService.TIER2_IPP)) {
                     writeForbidden(cout)
                     break
                 }
+                val parsedRequestMeta = RequestMeta()
                 val response = try {
-                    // DecodedBodyInputStream presents exactly this request's body (whatever the
-                    // framing) as a stream that stops at -1 at its logical end, including
-                    // consuming chunked framing/trailers — so handleIpp can parse the (small,
-                    // bounded) IPP attribute packet directly off it, then stream any remaining
-                    // document bytes straight to a spool file, without ever buffering the whole
-                    // body in memory. Draining it fully (handleIpp guarantees this) is what keeps
-                    // cin correctly positioned for the next pipelined request below.
+                    val framing = head.bodyFraming()
+                    if (
+                        head.startLine.endsWith("HTTP/1.1", ignoreCase = true) &&
+                        framing !is HttpBodyFraming.Empty &&
+                        !(framing is HttpBodyFraming.ContentLength && framing.length > maxDocumentBytes) &&
+                        head.get("Expect")?.contains("100-continue", ignoreCase = true) == true
+                    ) {
+                        cout.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                        cout.flush()
+                    }
                     val decodedBody = DecodedBodyInputStream(head, cin, maxDocumentBytes)
-                    handleIpp(decodedBody, clientAddress)
+                    handleIpp(decodedBody, clientAddress, parsedRequestMeta)
                 } catch (e: BodyTooLargeException) {
-                    // The client already sent bytes we're discarding; the connection
-                    // can't be reused, so this is the last response on it (Step below).
-                    errorResponse(0, Status.clientErrorRequestEntityTooLarge)
+                    errorResponse(parsedRequestMeta.requestId, Status.clientErrorRequestEntityTooLarge)
+                        .copy(versionNumber = parsedRequestMeta.versionNumber)
                 } catch (e: IOException) {
                     break
                 } catch (e: Exception) {
-                    errorResponse(0, Status.serverErrorInternalError)
+                    android.util.Log.w("LocalIppServer", "IPP request failed: ${e.message}", e)
+                    errorResponse(parsedRequestMeta.requestId, Status.serverErrorInternalError)
+                        .copy(versionNumber = parsedRequestMeta.versionNumber)
                 }
                 val respBytes = ByteArrayOutputStream().also { IppOutputStream(it).write(response) }.toByteArray()
-                cout.write(
-                    ("HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\n" +
-                        "Content-Length: ${respBytes.size}\r\n\r\n").toByteArray(Charsets.ISO_8859_1)
-                )
-                cout.write(respBytes)
-                cout.flush()
-                if (response.status == Status.clientErrorRequestEntityTooLarge) break
-                if (head.get("Connection")?.equals("close", ignoreCase = true) == true) break
+                val closeAfter = response.status == Status.clientErrorRequestEntityTooLarge ||
+                    head.get("Connection")?.equals("close", ignoreCase = true) == true
+                try {
+                    val connHeader = if (closeAfter) "Connection: close\r\n" else ""
+                    cout.write(
+                        ("HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\n" +
+                            connHeader +
+                            "Content-Length: ${respBytes.size}\r\n\r\n").toByteArray(Charsets.ISO_8859_1)
+                    )
+                    cout.write(respBytes)
+                    cout.flush()
+                } catch (_: IOException) {
+                    break
+                }
+                if (closeAfter) break
             }
         }
+        } finally {
+            activeSockets.remove(client)
+        }
     }
+
+    private class RequestMeta(
+        var requestId: Int = 0,
+        var versionNumber: Int = 0x0200,
+    )
 
     /**
      * Parses the IPP attribute-group packet directly off [decodedBody] — a bounded, in-memory
@@ -132,10 +163,16 @@ class LocalIppServer(
      * matter which branch runs or whether it throws, so a persistent connection's next pipelined
      * request always finds the raw socket stream correctly positioned right after this body.
      */
-    private fun handleIpp(decodedBody: DecodedBodyInputStream, clientAddress: String?): IppPacket {
+    private fun handleIpp(
+        decodedBody: DecodedBodyInputStream,
+        clientAddress: String?,
+        meta: RequestMeta = RequestMeta(),
+    ): IppPacket {
         val input = IppInputStream(decodedBody)
         try {
             val request = input.readPacket()
+            meta.requestId = request.requestId
+            meta.versionNumber = request.versionNumber
             val response = when (request.code) {
                 Operation.getPrinterAttributes.code -> getPrinterAttributes(request)
                 Operation.validateJob.code -> validateJob(request)
@@ -377,12 +414,13 @@ class LocalIppServer(
         val jobId = request[Tag.operationAttributes]?.getValue(Types.jobId)
             ?: return errorResponse(request.requestId, Status.clientErrorBadRequest)
         val job = jobQueue.getOwned(jobId, clientAddress)
-        return if (job != null && jobQueue.cancelOwned(jobId, clientAddress)) {
+            ?: return errorResponse(request.requestId, Status.clientErrorNotFound)
+        return if (jobQueue.cancelOwned(jobId, clientAddress)) {
             IppPacket(Status.successfulOk, request.requestId, operationGroup())
         } else {
             // Surface *why* it couldn't be canceled (already processing/completed/etc)
             // via status-message, the standard IPP attribute for human-readable error text.
-            val reason = job?.state?.name?.lowercase() ?: "unknown"
+            val reason = job.state.name.lowercase()
             errorResponse(
                 request.requestId, Status.clientErrorNotPossible,
                 groupOf(Tag.operationAttributes, Types.statusMessage.of("job already $reason")),
@@ -449,10 +487,10 @@ class LocalIppServer(
                     val n = input.read(buf)
                     if (n < 0) break
                     synchronized(spoolBudgetLock) {
-                        val used = spoolDir.listFiles()?.sumOf { candidate ->
+                        val onDisk = spoolDir.listFiles()?.sumOf { candidate ->
                             if (candidate.isFile) candidate.length() else 0L
-                        } ?: 0L
-                        if (n.toLong() > maxAggregateSpoolBytes - used) {
+                        } ?: throw SpoolQuotaExceededException()
+                        if (n.toLong() > maxAggregateSpoolBytes - onDisk) {
                             throw SpoolQuotaExceededException()
                         }
                         out.write(buf, 0, n)
@@ -497,16 +535,25 @@ class LocalIppServer(
         else IppPacket(status, requestId, operationGroup())
 
     private fun writeForbidden(cout: BufferedOutputStream) {
-        cout.write(
-            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                .toByteArray(Charsets.ISO_8859_1),
-        )
-        cout.flush()
+        try {
+            cout.write(
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .toByteArray(Charsets.ISO_8859_1),
+            )
+            cout.flush()
+        } catch (_: IOException) {
+            // Client already gone; nothing more we can do.
+        }
     }
 
     fun stop() {
         try { serverSocket?.close() } catch (_: IOException) {}
+        activeSockets.forEach { try { it.close() } catch (_: IOException) {} }
+        activeSockets.clear()
         executor.shutdownNow()
+        try { executor.awaitTermination(5_000, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private class SpoolQuotaExceededException : IOException("Aggregate spool quota exceeded")

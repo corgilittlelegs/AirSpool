@@ -3,6 +3,7 @@ package dev.jaspreet.printserver.usb
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -26,9 +27,12 @@ class UsbPrinterManager(private val context: Context) {
     fun hasPermission(device: UsbDevice): Boolean = usbManager.hasPermission(device)
 
     fun requestPermission(device: UsbDevice) {
+        // Explicit package intent + FLAG_MUTABLE on API 31+ is required so UsbManager
+        // can populate EXTRA_DEVICE and EXTRA_PERMISSION_GRANTED in the broadcast.
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         val intent = PendingIntent.getBroadcast(
             context, 0, Intent(ACTION_USB_PERMISSION).setPackage(context.packageName),
-            PendingIntent.FLAG_IMMUTABLE,
+            flags,
         )
         usbManager.requestPermission(device, intent)
     }
@@ -111,8 +115,15 @@ class UsbPrinterManager(private val context: Context) {
             clearEndpointHaltOnOpen = false,
             zeroReadRetries = SCAN_ZERO_READ_RETRIES,
             zeroReadDelayMs = SCAN_ZERO_READ_DELAY_MS,
-        )
-            ?.also { Thread.sleep(SCAN_INTERFACE_SETTLE_MS) }
+            readTimeoutMs = SCAN_READ_TIMEOUT_MS,
+        )?.also { transport ->
+            try {
+                Thread.sleep(SCAN_INTERFACE_SETTLE_MS)
+            } catch (t: Throwable) {
+                try { transport.close() } catch (_: Exception) {}
+                throw t
+            }
+        }
 
     private fun openInterface(
         device: UsbDevice,
@@ -120,6 +131,7 @@ class UsbPrinterManager(private val context: Context) {
         clearEndpointHaltOnOpen: Boolean = true,
         zeroReadRetries: Int = 0,
         zeroReadDelayMs: Long = 0,
+        readTimeoutMs: Int = AndroidUsbTransport.DEFAULT_PRINT_READ_TIMEOUT_MS,
     ): UsbTransport? {
         var outEp: UsbEndpoint? = null
         var inEp: UsbEndpoint? = null
@@ -144,7 +156,9 @@ class UsbPrinterManager(private val context: Context) {
             clearEndpointHalt(connection, outEp)
             clearEndpointHalt(connection, inEp)
         }
-        return AndroidUsbTransport(connection, iface, outEp, inEp, zeroReadRetries, zeroReadDelayMs)
+        return AndroidUsbTransport(
+            connection, iface, outEp, inEp, zeroReadRetries, zeroReadDelayMs, readTimeoutMs,
+        )
     }
 
     /** Standard USB CLEAR_FEATURE(ENDPOINT_HALT) request (USB 2.0 spec §9.4.1), sent by
@@ -170,5 +184,6 @@ class UsbPrinterManager(private val context: Context) {
         private const val SCAN_INTERFACE_SETTLE_MS = 150L
         private const val SCAN_ZERO_READ_RETRIES = 4
         private const val SCAN_ZERO_READ_DELAY_MS = 300L
+        private const val SCAN_READ_TIMEOUT_MS = 10_000
     }
 }

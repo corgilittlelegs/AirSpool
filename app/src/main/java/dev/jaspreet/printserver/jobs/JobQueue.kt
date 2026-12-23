@@ -73,12 +73,17 @@ class JobQueue(
         clientAddress: String? = null,
         quality: PrintQuality = PrintQuality.NORMAL,
         colorMode: ColorMode = ColorMode.COLOR,
+        retryOf: Int? = null,
     ): Int {
         expireReservations()
         val job = synchronized(admissionLock) {
+            if (!running) throw JobQueueCapacityException("Print queue is shutting down")
             ensureActiveCapacity()
             PrintJob(nextId.getAndIncrement(), name, spoolFile, format, clientAddress, quality, colorMode)
-                .also { jobs[it.id] = it }
+                .also {
+                    it.retryOf = retryOf
+                    jobs[it.id] = it
+                }
         }
         // Print-Job's document is already fully streamed to spoolFile by the caller before
         // submit() is invoked, so this is the final size — capture it now, durably, since
@@ -106,9 +111,12 @@ class JobQueue(
     ): Int {
         expireReservations()
         val job = synchronized(admissionLock) {
+            if (!running) throw JobQueueCapacityException("Print queue is shutting down")
             ensureActiveCapacity()
             val reservationsForClient = jobs.values.count {
-                it.reservationExpiresAtMs > 0L && sameOwner(it.clientAddress, clientAddress)
+                (it.state == JobState.PENDING || it.state == JobState.SPOOLING) &&
+                    it.reservationExpiresAtMs > 0L &&
+                    sameOwner(it.clientAddress, clientAddress)
             }
             if (reservationsForClient >= maxReservedJobsPerClient) {
                 throw JobQueueCapacityException("Too many unfilled job reservations for this client")
@@ -169,8 +177,8 @@ class JobQueue(
     /** Hands a job reserved via [reserve] to the worker now that its document is written. */
     fun enqueue(id: Int): Boolean {
         val job = jobs[id] ?: return false
-        synchronized(job) {
-            if (job.state != JobState.SPOOLING) return false
+        val enqueued = synchronized(job) {
+            if (!running || job.state != JobState.SPOOLING) return false
             // The caller (LocalIppServer.sendDocument) has just finished streaming the
             // document into job.spoolFile — capture the final size now, durably, while the
             // file is guaranteed to still exist and reflect the complete document.
@@ -178,8 +186,10 @@ class JobQueue(
             job.state = JobState.PENDING
             job.stateReason = "none"
             pending.put(job)
-            return true
+            true
         }
+        if (enqueued) onJobStateChanged(job)
+        return enqueued
     }
 
     fun get(id: Int): PrintJob? {
@@ -207,6 +217,7 @@ class JobQueue(
         val canceled = synchronized(job) {
             if (job.state != JobState.PENDING) return false
             job.state = JobState.CANCELED
+            job.reservationExpiresAtMs = 0L
             true
         }
         if (canceled) {
@@ -269,8 +280,9 @@ class JobQueue(
         val job = jobs[id] ?: return false
         val failed = synchronized(job) {
             if (job.state != JobState.PENDING && job.state != JobState.SPOOLING) return false
-            job.state = JobState.ABORTED
             job.stateReason = reason
+            job.state = JobState.ABORTED
+            job.reservationExpiresAtMs = 0L
             true
         }
         if (failed) {
@@ -280,22 +292,51 @@ class JobQueue(
         return failed
     }
 
+    private fun isJobRetryable(job: PrintJob): Boolean =
+        job.state == JobState.ABORTED &&
+            job.stateReason !in NON_RETRYABLE_REASONS &&
+            job.spoolFile.exists() &&
+            job.spoolFile.length() > 0L
+
+    /** Side-effect-free retryability check safe to call from UI snapshots (does not call
+     *  [expireReservations]). */
+    fun isRetryable(id: Int): Boolean = jobs[id]?.let(::isJobRetryable) ?: false
+
+    /** Snapshot of IDs currently eligible for [retry] (side-effect-free). */
+    fun retryableJobIds(): Set<Int> =
+        jobs.values.filter(::isJobRetryable).mapTo(mutableSetOf()) { it.id }
+
     /**
      * Resubmits an ABORTED job's original document as a new job, copied into a fresh
      * spool file (never shares the original file with the new job — a second retry of
      * the same original id, or the new job completing and deleting its own file, must
      * not affect the other). Returns the new job's id, or null if [id] isn't an
-     * eligible ABORTED job with its spool file still present (e.g. already evicted).
+     * eligible ABORTED job with its non-empty spool file still present (e.g. already evicted).
      */
     fun retry(id: Int): Int? {
         val job = jobs[id] ?: return null
-        if (job.state != JobState.ABORTED) return null
-        if (!job.spoolFile.exists()) return null
-        val copy = File.createTempFile("retry", ".${job.spoolFile.extension}", job.spoolFile.parentFile)
-        job.spoolFile.copyTo(copy, overwrite = true)
-        val newId = submit(copy, job.name, job.format, job.clientAddress, job.quality, job.colorMode)
-        jobs[newId]?.retryOf = id
-        return newId
+        if (!isJobRetryable(job)) return null
+        val copy = try {
+            val ext = job.spoolFile.extension
+            val suffix = if (ext.isNotEmpty()) ".$ext" else ".tmp"
+            File.createTempFile("retry", suffix, job.spoolFile.parentFile)
+        } catch (_: IOException) {
+            return null
+        }
+        return try {
+            job.spoolFile.copyTo(copy, overwrite = true)
+            if (copy.length() <= 0L) {
+                copy.delete()
+                return null
+            }
+            submit(
+                copy, job.name, job.format, job.clientAddress, job.quality, job.colorMode,
+                retryOf = id,
+            )
+        } catch (_: Exception) {
+            copy.delete()
+            null
+        }
     }
 
     /**
@@ -315,7 +356,16 @@ class JobQueue(
             job.state = JobState.PROCESSING
         }
         onJobStateChanged(job)
-        val spoolParent = job.spoolFile.parentFile ?: throw IOException("Spool file has no parent directory")
+        val spoolParent = job.spoolFile.parentFile
+        if (spoolParent == null) {
+            synchronized(job) {
+                job.stateReason = "document-format-error"
+                job.state = JobState.ABORTED
+            }
+            onJobStateChanged(job)
+            onJobFinished(job)
+            return
+        }
         val rendered = File(spoolParent, "${job.spoolFile.name}.out")
         try {
             checkFreeSpace(spoolParent)
@@ -333,8 +383,10 @@ class JobQueue(
                     false
                 }
                 future.cancel(true)
-                job.state = JobState.ABORTED
-                job.stateReason = "render-timeout"
+                synchronized(job) {
+                    job.stateReason = "render-timeout"
+                    job.state = JobState.ABORTED
+                }
                 if (recovered) {
                     Log.w(TAG, "Job ${job.id} (${job.name}) render timed out; renderer process terminated")
                 } else {
@@ -349,8 +401,10 @@ class JobQueue(
             job.state = JobState.COMPLETED
         } catch (e: Exception) {
             Log.e(TAG, "Job ${job.id} (${job.name}) failed", e)
-            job.state = JobState.ABORTED
-            job.stateReason = "document-format-error"
+            synchronized(job) {
+                job.stateReason = "document-format-error"
+                job.state = JobState.ABORTED
+            }
         } finally {
             // ABORTED jobs keep their spool file so JobQueue.retry() can resubmit it;
             // it's cleaned up by evictOldTerminalJobs() or cleanStaleSpool() on restart.
@@ -364,10 +418,9 @@ class JobQueue(
     private fun failWithoutRendering(job: PrintJob, reason: String) {
         synchronized(job) {
             if (job.state == JobState.CANCELED) return
+            job.stateReason = reason
             job.state = JobState.ABORTED
         }
-        job.stateReason = reason
-        if (job.state != JobState.ABORTED) job.spoolFile.delete()
         onJobStateChanged(job)
         onJobFinished(job)
     }
@@ -406,7 +459,7 @@ class JobQueue(
      * must not race that write, which this join makes safe in the common case.
      */
     fun shutdown(joinTimeoutMs: Long = SHUTDOWN_JOIN_TIMEOUT_MS) {
-        running = false
+        synchronized(admissionLock) { running = false }
         worker.interrupt()
         renderExecutor.shutdownNow()
         worker.join(joinTimeoutMs)
@@ -427,6 +480,15 @@ class JobQueue(
         // Bounds how long shutdown() waits for an in-flight write to finish — long enough for
         // a large multi-page job's final USB chunks, short enough not to hang app teardown.
         private const val SHUTDOWN_JOIN_TIMEOUT_MS = 10_000L
+
+        // Receive-phase/reservation failures never hold a complete document worth retrying.
+        private val NON_RETRYABLE_REASONS = setOf(
+            "empty-document",
+            "request-entity-too-large",
+            "spool-quota-exceeded",
+            "document-receive-error",
+            "job-reservation-expired",
+        )
 
         /** Deletes leftover spool/render files from a run that never finished cleanly. Call before construction. */
         fun cleanStaleSpool(dir: File) {

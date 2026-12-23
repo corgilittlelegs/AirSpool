@@ -1,8 +1,11 @@
 #include <jni.h>
 #include <pthread.h>
+#include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <android/log.h>
@@ -32,6 +35,8 @@ extern int hpcups_main(int argc, char *argv[]);
 #define HPCUPS_ERR_OPEN_INPUT     (-5)  // open() of the input file failed
 #define HPCUPS_ERR_PIPE           (-6)  // pipe() failed
 #define HPCUPS_ERR_THREAD_CREATE  (-7)  // pthread_create() failed
+#define HPCUPS_ERR_INVALID_ARGS   (-8)  // invalid dimensions, dpi, or buffer length
+#define HPCUPS_ERR_SETENV         (-9)  // setenv("PPD", ...) failed
 
 struct RasterFeed {
     int fd;                 // write end of the pipe
@@ -40,7 +45,10 @@ struct RasterFeed {
 };
 
 static int run_hpcups(int inputFd, int outputFd, const char *ppd, const char *options) {
-    setenv("PPD", ppd, 1);
+    if (setenv("PPD", ppd, 1) != 0) {
+        LOGE("setenv(PPD) failed: errno=%d (%s)", errno, strerror(errno));
+        return HPCUPS_ERR_SETENV;
+    }
     g_hpcups_input_fd = inputFd;
     g_hpcups_output_fd = outputFd;
 
@@ -51,6 +59,14 @@ static int run_hpcups(int inputFd, int outputFd, const char *ppd, const char *op
 
 /* Writer thread: emits one CUPS-Raster v2 page (sRGB, 8bpc chunky) into the pipe. */
 static void *feed_raster(void *arg) {
+    // Block SIGPIPE on this thread so closing the read end early on error fails write()
+    // cleanly with EPIPE instead of risking killing the renderer process.
+    sigset_t sigpipe_mask;
+    sigemptyset(&sigpipe_mask);
+    sigaddset(&sigpipe_mask, SIGPIPE);
+    sigset_t old_mask;
+    bool masked = (pthread_sigmask(SIG_BLOCK, &sigpipe_mask, &old_mask) == 0);
+
     RasterFeed *f = (RasterFeed *)arg;
     cups_raster_t *ras = cupsRasterOpen(f->fd, CUPS_RASTER_WRITE);
     if (ras) {
@@ -67,8 +83,8 @@ static void *feed_raster(void *arg) {
         h.cupsColorOrder = CUPS_ORDER_CHUNKED;
         h.cupsColorSpace = CUPS_CSPACE_SRGB;
         h.cupsNumColors = 3;
-        h.PageSize[0] = (unsigned)(f->width * 72 / f->dpi);
-        h.PageSize[1] = (unsigned)(f->height * 72 / f->dpi);
+        h.PageSize[0] = (unsigned)(((uint64_t)f->width * 72ULL) / f->dpi);
+        h.PageSize[1] = (unsigned)(((uint64_t)f->height * 72ULL) / f->dpi);
         h.NumCopies = 1;
         if (cupsRasterWriteHeader2(ras, &h)) {
             for (unsigned y = 0; y < f->height; y++) {
@@ -83,6 +99,12 @@ static void *feed_raster(void *arg) {
         cupsRasterClose(ras);
     }
     close(f->fd);
+
+    if (masked) {
+        struct timespec zero = { 0, 0 };
+        while (sigtimedwait(&sigpipe_mask, NULL, &zero) > 0) {}
+        pthread_sigmask(SIG_SETMASK, &old_mask, NULL);
+    }
     return NULL;
 }
 
@@ -97,6 +119,27 @@ Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
     JNIEnv *env, jobject thiz,
     jbyteArray jrgb, jint width, jint height, jint dpi,
     jstring jppdPath, jstring joutPath, jstring joptions) {
+
+    if (jrgb == NULL || jppdPath == NULL || joutPath == NULL || joptions == NULL ||
+        width <= 0 || height <= 0 || dpi <= 0) {
+        LOGE("Invalid encode() args: width=%d height=%d dpi=%d", width, height, dpi);
+        return HPCUPS_ERR_INVALID_ARGS;
+    }
+    if ((uint64_t)width > (UINT_MAX - 32U) / 4U) {
+        LOGE("encode() width overflow: width=%d", width);
+        return HPCUPS_ERR_INVALID_ARGS;
+    }
+    uint64_t rowBytes = (uint64_t)width * 3ULL;
+    if (rowBytes > UINT_MAX || (uint64_t)height > SIZE_MAX / rowBytes) {
+        LOGE("encode() dimensions overflow: %dx%d", width, height);
+        return HPCUPS_ERR_INVALID_ARGS;
+    }
+    size_t expectedBytes = (size_t)rowBytes * (size_t)height;
+    jsize arrayLen = env->GetArrayLength(jrgb);
+    if (arrayLen < 0 || (size_t)arrayLen < expectedBytes) {
+        LOGE("encode() rgb buffer too short: len=%d expected=%zu", arrayLen, expectedBytes);
+        return HPCUPS_ERR_INVALID_ARGS;
+    }
 
     const char *ppd = env->GetStringUTFChars(jppdPath, NULL);
     const char *outPath = env->GetStringUTFChars(joutPath, NULL);
@@ -141,8 +184,11 @@ Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
             result = HPCUPS_ERR_THREAD_CREATE;
         } else {
             result = run_hpcups(pipefd[0], outFd, ppd, options);
-            pthread_join(writer, NULL);
+            // Close the read end BEFORE joining the writer thread: if run_hpcups()
+            // returned early (e.g. ppdOpenFile failed), feed_raster() would otherwise
+            // block forever on a full pipe while we waited in pthread_join().
             close(pipefd[0]);
+            pthread_join(writer, NULL);
             // pipefd[1] is closed by feed_raster() itself once it's done writing.
         }
     }
@@ -166,6 +212,11 @@ extern "C" JNIEXPORT jint JNICALL
 Java_dev_jaspreet_printserver_render_HpcupsNative_encodeRaster(
     JNIEnv *env, jobject thiz,
     jstring jinputPath, jstring jppdPath, jstring joutPath, jstring joptions) {
+
+    if (jinputPath == NULL || jppdPath == NULL || joutPath == NULL || joptions == NULL) {
+        LOGE("NULL string arg passed to encodeRaster()");
+        return HPCUPS_ERR_INVALID_ARGS;
+    }
 
     const char *inputPath = env->GetStringUTFChars(jinputPath, NULL);
     const char *ppd = env->GetStringUTFChars(jppdPath, NULL);

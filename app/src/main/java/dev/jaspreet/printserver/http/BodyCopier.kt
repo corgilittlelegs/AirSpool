@@ -37,9 +37,7 @@ object BodyCopier {
     private fun copyChunked(from: InputStream, to: OutputStream) {
         while (true) {
             val sizeLine = HttpHead.readLine(from) ?: throw IOException("EOF at chunk size")
-            val size = sizeLine.substringBefore(';').trim().toLongOrNull(16)
-                ?: throw IOException("Bad chunk size: $sizeLine")
-            if (size < 0L) throw IOException("Negative chunk size: $sizeLine")
+            val size = parseChunkSize(sizeLine)
             to.write(sizeLine.toByteArray(Charsets.ISO_8859_1)); to.write(CRLF)
             if (size > 0) {
                 copyExact(from, to, size)
@@ -47,11 +45,10 @@ object BodyCopier {
                 to.write(CRLF)
             } else {
                 // trailer section: copy lines until the empty terminator line
-                while (true) {
-                    val line = HttpHead.readLine(from) ?: throw IOException("EOF in trailers")
+                readChunkTrailers(from) { line ->
                     to.write(line.toByteArray(Charsets.ISO_8859_1)); to.write(CRLF)
-                    if (line.isEmpty()) return
                 }
+                return
             }
         }
     }

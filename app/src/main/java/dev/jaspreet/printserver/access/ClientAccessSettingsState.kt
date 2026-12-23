@@ -9,11 +9,12 @@ data class ClientAccessSettings(
     val mode: ClientAccessMode = ClientAccessMode.OPEN,
     val rules: List<String> = emptyList(),
 ) {
-    val policy: ClientAccessPolicy
-        get() = ClientAccessPolicy(
+    val policy: ClientAccessPolicy by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        ClientAccessPolicy(
             mode,
             rules.mapNotNull(Ipv4AccessRule::parse),
         )
+    }
 }
 
 /** App-private persistent settings shared by Compose and the live network gate. */

@@ -73,7 +73,7 @@ object VerifiedPrinterProfiles {
                 profile.modelAliases.any { alias -> alias.equals(model, ignoreCase = true) } &&
                 (profile.requiredCommands.isEmpty() ||
                     profile.requiredCommands.any { required ->
-                        deviceIdInfo.commands.any { it.equals(required, ignoreCase = true) }
+                        deviceIdInfo.commands.any { it.trim().equals(required, ignoreCase = true) }
                     }) &&
                 (profile.vendorId == null || profile.vendorId == vendorId) &&
                 (profile.productId == null || profile.productId == productId)

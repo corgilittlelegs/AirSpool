@@ -77,14 +77,19 @@ class LocalEsclServer(
     private val deliveredRetentionMs: Long = 5 * 60_000L,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val nextDocumentPollDelayMs: Long = 250,
+    private val maxNextDocumentWaitMs: Long = DEFAULT_MAX_NEXT_DOCUMENT_WAIT_MS,
     private val clientAccessGate: ClientAccessGate = ClientAccessGate.ALLOW_ALL,
 ) {
     @Volatile private var serverSocket: ServerSocket? = null
+    private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val executor = Executors.newCachedThreadPool()
 
     // Same rationale as LocalIppServer: bound thread growth from concurrent
     // connections so a flood of LAN connections can't OOM the app.
     private val clientSlots = Semaphore(maxConcurrentClients)
+    // Reserve at least half the client slots for ScannerStatus/DELETE/new requests so
+    // long-polling NextDocument callers can never starve the control endpoints.
+    private val nextDocumentWaiters = Semaphore((maxConcurrentClients / 2).coerceIn(1, 8))
     private val currentJob = AtomicReference<EsclJob?>(null)
     private val nextJobId = AtomicInteger(1)
 
@@ -127,6 +132,15 @@ class LocalEsclServer(
     }
 
     private fun handleClient(client: Socket) {
+        activeSockets.add(client)
+        try {
+            handleClientInner(client)
+        } finally {
+            activeSockets.remove(client)
+        }
+    }
+
+    private fun handleClientInner(client: Socket) {
         client.soTimeout = 30_000
         client.use {
             val cin = BufferedInputStream(client.getInputStream())
@@ -156,12 +170,12 @@ class LocalEsclServer(
             when {
                 method == "GET" && path == "/eSCL/ScannerCapabilities" -> {
                     logRequest(method, path, 200)
-                    respond(cout, 200, "text/xml", EsclXml.scannerCapabilities(capabilities, makeAndModel))
+                    respond(cout, 200, "text/xml; charset=utf-8", EsclXml.scannerCapabilities(capabilities, makeAndModel))
                 }
                 method == "GET" && path == "/eSCL/ScannerStatus" -> {
                     val jobs = currentJobInfo()
                     logRequest(method, path, 200, "jobs=${jobs.joinToString { "${it.id}:${it.state}" }}")
-                    respond(cout, 200, "text/xml", EsclXml.scannerStatus(jobs))
+                    respond(cout, 200, "text/xml; charset=utf-8", EsclXml.scannerStatus(jobs))
                 }
                 method == "POST" && path == "/eSCL/ScanJobs" ->
                     handleCreateJob(cout, body)
@@ -193,40 +207,47 @@ class LocalEsclServer(
             return
         }
         jobs[id] = job
-        executor.execute {
-            try {
-                performScan(resolution, colorMode, brightness, contrast, output)
-                val outputBytes = output.length()
-                val aggregateBytes = jobs.values.sumOf { it.outputFile.length() }
-                if (outputBytes <= 0L || outputBytes > maxScanOutputBytes ||
-                    aggregateBytes > maxAggregateScanBytes
-                ) {
-                    throw IOException("Scan output exceeded storage limit")
-                }
-                job.state = EsclJobState.COMPLETED
-                Log.i("LocalEsclServer", "eSCL job ${job.id} completed outputBytes=${output.length()}")
-            } catch (e: Exception) {
-                Log.w("LocalEsclServer", "Scan job ${job.id} aborted: ${e.message}", e)
-                job.state = EsclJobState.ABORTED
-                output.delete()
-            } finally {
-                // Finish all bookkeeping (eviction / orphan cleanup) *before* clearing
-                // currentJob, since that's the signal that lets a new POST start --
-                // otherwise a fresh scan could begin while this job's cleanup is still
-                // in flight.
-                if (jobs.containsKey(job.id)) {
-                    evictOldTerminalJobs()
-                } else {
-                    // DELETE already ran for this job while the scan was still
-                    // PROCESSING -- it removed the job from `jobs` and deleted
-                    // whatever (if anything) existed on disk at that moment. The
-                    // performScan call above may have just written bytes to `output`
-                    // *after* that, which would otherwise resurrect an orphaned,
-                    // untracked file. Delete it again rather than leaving it behind.
+        try {
+            executor.execute {
+                try {
+                    performScan(resolution, colorMode, brightness, contrast, output)
+                    val outputBytes = output.length()
+                    if (outputBytes <= 0L) {
+                        throw IOException("Scan produced empty output")
+                    }
+                    if (outputBytes > maxScanOutputBytes) {
+                        throw IOException("Scan output exceeded single-scan storage limit")
+                    }
+                    evictOldTerminalJobs(reserveForJobId = job.id)
+                    val aggregateBytes = jobs.values.sumOf { it.outputFile.length() }
+                    if (aggregateBytes > maxAggregateScanBytes) {
+                        throw IOException("Scan output exceeded aggregate storage limit")
+                    }
+                    if (jobs.containsKey(job.id)) {
+                        job.state = EsclJobState.COMPLETED
+                        Log.i("LocalEsclServer", "eSCL job ${job.id} completed outputBytes=${output.length()}")
+                    } else {
+                        output.delete()
+                    }
+                } catch (e: Exception) {
+                    Log.w("LocalEsclServer", "Scan job ${job.id} aborted: ${e.message}", e)
+                    job.state = EsclJobState.ABORTED
                     output.delete()
+                } finally {
+                    if (jobs.containsKey(job.id)) {
+                        evictOldTerminalJobs()
+                    } else {
+                        output.delete()
+                    }
+                    currentJob.compareAndSet(job, null)
                 }
-                currentJob.compareAndSet(job, null)
             }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            jobs.remove(id)
+            currentJob.compareAndSet(job, null)
+            logRequest("POST", "/eSCL/ScanJobs", 503, "server shutting down")
+            respond(cout, 503, "text/plain", "Server shutting down")
+            return
         }
         logRequest(
             "POST",
@@ -244,17 +265,36 @@ class LocalEsclServer(
      * terminal (COMPLETED/ABORTED) jobs are evicted, oldest first, matching the codebase's
      * 200-retained DoS-hardening convention (see JobQueue, ActivityLog).
      */
-    private fun evictOldTerminalJobs() {
+    private fun evictOldTerminalJobs(reserveForJobId: String? = null) {
         val overflow = jobs.size - MAX_RETAINED_JOBS
-        if (overflow <= 0) return
-        jobs.values
-            .filter { it.state == EsclJobState.COMPLETED || it.state == EsclJobState.ABORTED }
-            .sortedBy { it.id.toInt() }
-            .take(overflow)
-            .forEach {
-                it.outputFile.delete()
-                jobs.remove(it.id)
+        if (overflow > 0) {
+            jobs.values
+                .filter { it.state == EsclJobState.COMPLETED || it.state == EsclJobState.ABORTED }
+                .sortedBy { it.id.toInt() }
+                .take(overflow)
+                .forEach {
+                    if (jobs.remove(it.id, it)) {
+                        it.outputFile.delete()
+                    }
+                }
+        }
+        var aggregateBytes = jobs.values.sumOf { it.outputFile.length() }
+        if (aggregateBytes > maxAggregateScanBytes) {
+            val candidates = jobs.values
+                .filter {
+                    it.id != reserveForJobId &&
+                        (it.state == EsclJobState.COMPLETED || it.state == EsclJobState.ABORTED)
+                }
+                .sortedWith(compareByDescending<EsclJob> { it.delivered.get() }.thenBy { it.id.toInt() })
+            for (candidate in candidates) {
+                if (aggregateBytes <= maxAggregateScanBytes) break
+                val size = candidate.outputFile.length()
+                if (jobs.remove(candidate.id, candidate)) {
+                    candidate.outputFile.delete()
+                    aggregateBytes -= size
+                }
             }
+        }
     }
 
     private fun cleanupExpiredJobs() {
@@ -276,7 +316,13 @@ class LocalEsclServer(
     private fun handleNextDocument(cout: BufferedOutputStream, path: String) {
         val requestStartedAtMs = clockMs()
         val id = path.removePrefix("/eSCL/ScanJobs/").removeSuffix("/NextDocument")
-        val job = waitForNextDocumentJob(id)
+        val waitResult = waitForNextDocumentJob(id)
+        if (waitResult is NextDocumentWaitResult.Busy) {
+            logRequest("GET", path, 503, "job=$id too many long-poll waiters")
+            respond(cout, 503, "text/plain", "Too many pending NextDocument requests")
+            return
+        }
+        val job = (waitResult as NextDocumentWaitResult.Resolved).job
         // A known job that isn't COMPLETED must never be served -- Processing means no
         // bytes are ready yet, and Aborted means whatever bytes made it to disk may be a
         // partial/corrupt write from a failure mid-scan (e.g. a USB write error). Gating
@@ -304,8 +350,12 @@ class LocalEsclServer(
             respond(cout, 404, "text/plain", "No more documents")
             return
         }
-        val bodyLength = job.outputFile.length()
-        respondFile(cout, 200, "image/jpeg", job.outputFile)
+        val bodyLength = respondFile(cout, 200, "image/jpeg", job.outputFile)
+        if (bodyLength == null) {
+            logRequest("GET", path, 404, "job=$id output vanished")
+            respond(cout, 404, "text/plain", "Not ready")
+            return
+        }
         job.delivered.set(true)
         job.deliveredAtMs.compareAndSet(0, clockMs())
         logRequest("GET", path, 200, "job=$id bytes=$bodyLength")
@@ -323,16 +373,30 @@ class LocalEsclServer(
      * the DeskJet takes around 4.5 minutes, and future/custom modes may take longer, so a
      * fixed time budget here is the wrong abstraction -- the job state is the clock.
      */
-    private fun waitForNextDocumentJob(id: String): EsclJob? {
-        while (true) {
-            val job = jobs[id] ?: return null
-            if (job.state != EsclJobState.PROCESSING) return job
-            try {
-                Thread.sleep(nextDocumentPollDelayMs.coerceAtLeast(1))
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return job
+    private sealed class NextDocumentWaitResult {
+        data object Busy : NextDocumentWaitResult()
+        data class Resolved(val job: EsclJob?) : NextDocumentWaitResult()
+    }
+
+    private fun waitForNextDocumentJob(id: String): NextDocumentWaitResult {
+        val initial = jobs[id] ?: return NextDocumentWaitResult.Resolved(null)
+        if (initial.state != EsclJobState.PROCESSING) return NextDocumentWaitResult.Resolved(initial)
+        if (!nextDocumentWaiters.tryAcquire()) return NextDocumentWaitResult.Busy
+        try {
+            val deadlineNanos = System.nanoTime() + maxNextDocumentWaitMs * 1_000_000L
+            while (true) {
+                val job = jobs[id] ?: return NextDocumentWaitResult.Resolved(null)
+                if (job.state != EsclJobState.PROCESSING) return NextDocumentWaitResult.Resolved(job)
+                if (System.nanoTime() >= deadlineNanos) return NextDocumentWaitResult.Resolved(job)
+                try {
+                    Thread.sleep(nextDocumentPollDelayMs.coerceAtLeast(1))
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return NextDocumentWaitResult.Resolved(job)
+                }
             }
+        } finally {
+            nextDocumentWaiters.release()
         }
     }
 
@@ -347,6 +411,11 @@ class LocalEsclServer(
 
     private fun handleDeleteJob(cout: BufferedOutputStream, path: String) {
         val id = path.removePrefix("/eSCL/ScanJobs/")
+        if (id.isEmpty() || id.any { it !in '0'..'9' }) {
+            logRequest("DELETE", path, 400, "invalid job id")
+            respond(cout, 400, "text/plain", "Invalid job id")
+            return
+        }
         val job = currentJob.get()
         // Only release the slot here if the job is already terminal. While it's still
         // PROCESSING, performScan is actively running on a background thread against the
@@ -430,22 +499,31 @@ class LocalEsclServer(
         cout.flush()
     }
 
-    private fun respondFile(cout: BufferedOutputStream, status: Int, contentType: String, file: File) {
+    private fun respondFile(cout: BufferedOutputStream, status: Int, contentType: String, file: File): Long? {
         val statusText = when (status) {
             200 -> "OK"; else -> "Error"
         }
-        val headers = buildString {
-            append("HTTP/1.1 $status $statusText\r\n")
-            append("Content-Type: $contentType\r\n")
-            append("Content-Length: ${file.length()}\r\n")
-            append("Connection: close\r\n")
-            append("\r\n")
+        // Open the fd first so a concurrent DELETE/eviction between exists() and open()
+        // yields a clean 404 instead of writing "200 OK Content-Length: 0" and throwing.
+        val input = try {
+            file.inputStream()
+        } catch (_: java.io.FileNotFoundException) {
+            return null
         }
-        cout.write(headers.toByteArray(Charsets.ISO_8859_1))
-        file.inputStream().use { input ->
-            input.copyTo(cout, bufferSize = 64 * 1024)
+        return input.use { stream ->
+            val size = stream.channel.size()
+            val headers = buildString {
+                append("HTTP/1.1 $status $statusText\r\n")
+                append("Content-Type: $contentType\r\n")
+                append("Content-Length: $size\r\n")
+                append("Connection: close\r\n")
+                append("\r\n")
+            }
+            cout.write(headers.toByteArray(Charsets.ISO_8859_1))
+            stream.copyTo(cout, bufferSize = 64 * 1024)
+            cout.flush()
+            size
         }
-        cout.flush()
     }
 
     /**
@@ -457,8 +535,18 @@ class LocalEsclServer(
      */
     fun stop() {
         try { serverSocket?.close() } catch (_: IOException) {}
+        activeSockets.forEach { try { it.close() } catch (_: IOException) {} }
+        activeSockets.clear()
         executor.shutdownNow()
-        executor.awaitTermination(STOP_JOIN_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val terminated = try {
+            executor.awaitTermination(STOP_JOIN_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!terminated) {
+            Log.w("LocalEsclServer", "eSCL worker did not terminate within ${STOP_JOIN_TIMEOUT_MS}ms")
+        }
     }
 
     companion object {
@@ -471,5 +559,9 @@ class LocalEsclServer(
         // Bounds how long stop() waits for an in-flight scan to finish -- long enough for
         // a real flatbed scan's final chunks, short enough not to hang app teardown.
         private const val STOP_JOIN_TIMEOUT_MS = 10_000L
+
+        // Long-poll cap for NextDocument while a scan is still PROCESSING (exceeds the
+        // ~4.5-min 1200 dpi flatbed scan with generous headroom).
+        private const val DEFAULT_MAX_NEXT_DOCUMENT_WAIT_MS = 15L * 60L * 1000L
     }
 }

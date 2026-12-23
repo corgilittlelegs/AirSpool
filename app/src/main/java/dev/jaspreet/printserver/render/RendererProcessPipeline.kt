@@ -70,7 +70,14 @@ class RendererProcessPipeline(
 
     override fun recoverFromTimeout(): Boolean {
         val pid = activeRendererPid.get()
-        if (!isExpectedRenderer(pid)) return false
+        // If timeout fired before the renderer PID was recorded (e.g. during bind)
+        // or after the renderer already died on its own, detach the stale binding
+        // and report recovered instead of permanently poisoning the queue.
+        if (pid <= 0 || !isExpectedRenderer(pid)) {
+            detachBinding()?.unbind()
+            activeRendererPid.compareAndSet(pid, 0)
+            return true
+        }
         val oldBinding = detachBinding()
         return try {
             Process.killProcess(pid)
@@ -145,22 +152,46 @@ class RendererProcessPipeline(
         @Volatile var service: IRendererService? = null
         @Volatile var dead = false
         @Volatile private var bound = false
+        private val bindLock = Any()
 
         fun bind() {
-            bound = appContext.bindService(
-                Intent(appContext, RendererProcessService::class.java),
-                this,
-                Context.BIND_AUTO_CREATE,
-            )
-            if (!bound) {
-                dead = true
-                connected.countDown()
+            val didBind = try {
+                appContext.bindService(
+                    Intent(appContext, RendererProcessService::class.java),
+                    this,
+                    Context.BIND_AUTO_CREATE,
+                )
+            } catch (_: Exception) {
+                false
+            }
+            val unbindImmediately = synchronized(bindLock) {
+                if (!didBind) {
+                    dead = true
+                    connected.countDown()
+                    false
+                } else if (dead) {
+                    true
+                } else {
+                    bound = true
+                    false
+                }
+            }
+            if (unbindImmediately) {
+                try { appContext.unbindService(this) } catch (_: IllegalArgumentException) {}
             }
         }
 
         fun unbind() {
-            if (!bound) return
-            bound = false
+            val shouldUnbind = synchronized(bindLock) {
+                dead = true
+                if (bound) {
+                    bound = false
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!shouldUnbind) return
             try { appContext.unbindService(this) } catch (_: IllegalArgumentException) {}
         }
 

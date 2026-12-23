@@ -28,6 +28,8 @@
   THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 \*****************************************************************************/
 
+#include <errno.h>
+#include <unistd.h>
 #include "CommonDefinitions.h"
 #include "SystemServices.h"
 #include "utils.h"
@@ -65,7 +67,20 @@ DRIVER_ERROR SystemServices::Send(const BYTE *pData, int iLength)
 
     if ( !(m_iLogLevel & DONT_SEND_TO_BACKEND) )
     {
-        write (g_hpcups_output_fd, pData, iLength);
+        size_t remaining = (iLength > 0) ? (size_t)iLength : 0;
+        const BYTE *cursor = pData;
+        while (remaining > 0) {
+            ssize_t written = write(g_hpcups_output_fd, cursor, remaining);
+            if (written < 0) {
+                if (errno == EINTR) continue;
+                return SYSTEM_ERROR;
+            }
+            if (written == 0) {
+                return SYSTEM_ERROR;
+            }
+            cursor += written;
+            remaining -= (size_t)written;
+        }
     }
 
     return NO_ERROR;

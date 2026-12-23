@@ -11,32 +11,31 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -49,7 +48,6 @@ import dev.jaspreet.printserver.access.ClientAccessMode
 import dev.jaspreet.printserver.access.ClientAccessSettings
 import dev.jaspreet.printserver.jobs.JobState
 import dev.jaspreet.printserver.jobs.QueueEntry
-import dev.jaspreet.printserver.jobs.QueueState
 import dev.jaspreet.printserver.scan.ScanProgressPhase
 import dev.jaspreet.printserver.scan.ScanTone
 import dev.jaspreet.printserver.scan.ScanToneSettings
@@ -58,9 +56,12 @@ import dev.jaspreet.printserver.service.ScanState
 import dev.jaspreet.printserver.service.ServerStatus
 import dev.jaspreet.printserver.ui.components.UsbConnectionIllustration
 import dev.jaspreet.printserver.ui.components.WirelessSharingIllustration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +71,7 @@ fun PrintServerApp(
     clientAccessSettings: ClientAccessSettings,
     activityEntries: List<ActivityEntry>,
     queueEntries: List<QueueEntry>,
+    retryableJobIds: Set<Int> = emptySet(),
     onStartServerClick: () -> Unit,
     onStopServerClick: () -> Unit,
     onBatteryExemptionClick: () -> Unit,
@@ -95,24 +97,45 @@ fun PrintServerApp(
         }
     }
 
-    var showLicensesDialog by remember { mutableStateOf(false) }
-    var showClientAccessDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by rememberSaveable { mutableStateOf(false) }
+    var showClientAccessDialog by rememberSaveable { mutableStateOf(false) }
     var licensesText by remember { mutableStateOf("") }
+
+    // Retain the last active status snapshot so stopping the server doesn't flash
+    // "Unknown Printer" / "N/A" during AnimatedContent's 300ms fade-out.
+    var lastActiveStatus by remember { mutableStateOf(status) }
+    if (status.running) {
+        lastActiveStatus = status
+    }
+
+    // Shared 1-minute ticker so relative job timestamps stay current.
+    var nowMinuteMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(queueEntries.isNotEmpty(), activityEntries.isNotEmpty()) {
+        while (queueEntries.isNotEmpty() || activityEntries.isNotEmpty()) {
+            nowMinuteMs = System.currentTimeMillis()
+            delay(60_000L)
+        }
+    }
 
     LaunchedEffect(showLicensesDialog) {
         if (showLicensesDialog && licensesText.isEmpty()) {
-            licensesText = try {
-                context.assets.open("licenses/NOTICE.md")
-                    .bufferedReader()
-                    .use { it.readText() }
-            } catch (e: Exception) {
-                "Error loading licenses notice."
+            licensesText = withContext(Dispatchers.IO) {
+                try {
+                    context.assets.open("licenses/NOTICE.md")
+                        .bufferedReader()
+                        .use { it.readText() }
+                } catch (e: Exception) {
+                    "Error loading licenses notice."
+                }
             }
         }
     }
 
-    // Monitor Battery Optimization state
-    var isBatteryOptimizationIgnored by remember { mutableStateOf(true) }
+    // Monitor Battery Optimization state (initialize immediately to avoid cold-start flash).
+    var isBatteryOptimizationIgnored by remember(context) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        mutableStateOf(pm.isIgnoringBatteryOptimizations(context.packageName))
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -435,6 +458,7 @@ fun PrintServerApp(
                         }
                     } else {
                         // ACTIVE SHARING STATE VIEW
+                        val activeStatus = if (status.running) status else lastActiveStatus
 
                         // Status Banner Badge
                         Box(
@@ -498,12 +522,12 @@ fun PrintServerApp(
                                     
                                     Spacer(modifier = Modifier.width(12.dp))
                                     
-                                    val dashboardPrinterName = when (status.tier) {
-                                        2 -> status.profileName
-                                            ?: listOfNotNull(status.manufacturer, status.model).joinToString(" ").ifBlank { null }
-                                            ?: status.printerName
+                                    val dashboardPrinterName = when (activeStatus.tier) {
+                                        2 -> activeStatus.profileName
+                                            ?: listOfNotNull(activeStatus.manufacturer, activeStatus.model).joinToString(" ").ifBlank { null }
+                                            ?: activeStatus.printerName
                                             ?: "Unknown Printer"
-                                        else -> status.printerName ?: "Unknown Printer"
+                                        else -> activeStatus.printerName ?: "Unknown Printer"
                                     }
 
                                     Column {
@@ -514,7 +538,7 @@ fun PrintServerApp(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Processing Mode: " + when (status.tier) {
+                                            text = "Processing Mode: " + when (activeStatus.tier) {
                                                 1 -> "Direct IPP-USB Passthrough"
                                                 2 -> "On-Device Rendering Active (Host-based)"
                                                 else -> "Active"
@@ -557,12 +581,12 @@ fun PrintServerApp(
                         }
 
                         ScanStatusCard(
-                            status = status,
+                            status = activeStatus,
                             scanToneSettings = scanToneSettings,
                             onScanToneSettingsChange = onScanToneSettingsChange,
                         )
 
-                        SuppliesCard(status = status)
+                        SuppliesCard(status = activeStatus)
 
                         // Card 2: Discovery Information
                         Card(
@@ -595,11 +619,15 @@ fun PrintServerApp(
                                 
                                 Spacer(modifier = Modifier.height(8.dp))
                                 
-                                val addressInfo = if (status.ip != null) " at http://${status.ip}:${status.port}" else ""
+                                val addressInfo = if (activeStatus.ip != null && activeStatus.port != null) {
+                                    " at http://${activeStatus.ip}:${activeStatus.port}"
+                                } else {
+                                    ""
+                                }
                                 Text(
-                                    text = "2. Search for printers; '${status.printerName ?: "Printer"}' will appear automatically (Zero-Conf/AirPrint compatible)$addressInfo.",
+                                    text = "2. Search for printers; '${activeStatus.printerName ?: "Printer"}' will appear automatically (Zero-Conf/AirPrint compatible)$addressInfo.",
                                     fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     lineHeight = 18.sp
                                 )
                             }
@@ -627,28 +655,29 @@ fun PrintServerApp(
                                 
                                 Spacer(modifier = Modifier.height(12.dp))
 
+                                val timeFormat = remember { DateFormat.getTimeInstance() }
                                 val details = listOf(
-                                    "Tier" to when (status.tier) {
+                                    "Tier" to when (activeStatus.tier) {
                                         1 -> "Tier 1 (IPP-USB Passthrough)"
                                         2 -> "Tier 2 (On-Device Rendering)"
                                         else -> "N/A"
                                     },
-                                    "Network Name" to (status.printerName ?: "N/A"),
+                                    "Network Name" to (activeStatus.printerName ?: "N/A"),
                                     "Network Access" to if (clientAccessSettings.mode == ClientAccessMode.RESTRICTED) {
                                         "Restricted (${clientAccessSettings.rules.size} rule${if (clientAccessSettings.rules.size == 1) "" else "s"})"
                                     } else {
                                         "Open"
                                     },
-                                    "Manufacturer" to (status.manufacturer ?: "N/A"),
-                                    "Model" to (status.model ?: "N/A"),
-                                    "Verified Profile" to (status.profileName ?: "N/A"),
-                                    "Serial" to (status.serialNumber ?: "N/A"),
-                                    "VID:PID" to (status.vidPid ?: "N/A"),
-                                    "PDLs" to if (status.pdls.isNotEmpty()) status.pdls.joinToString(", ") else "N/A",
-                                    "Supplies" to suppliesSummaryLabel(status),
-                                    "Scanner" to scanStatusLabel(status),
-                                    "Scan Capabilities" to scanCapabilitiesLabel(status),
-                                    "Connected At" to (status.connectedAt?.let { DateFormat.getTimeInstance().format(Date(it)) } ?: "N/A")
+                                    "Manufacturer" to (activeStatus.manufacturer ?: "N/A"),
+                                    "Model" to (activeStatus.model ?: "N/A"),
+                                    "Verified Profile" to (activeStatus.profileName ?: "N/A"),
+                                    "Serial" to (activeStatus.serialNumber ?: "N/A"),
+                                    "VID:PID" to (activeStatus.vidPid ?: "N/A"),
+                                    "PDLs" to if (activeStatus.pdls.isNotEmpty()) activeStatus.pdls.joinToString(", ") else "N/A",
+                                    "Supplies" to suppliesSummaryLabel(activeStatus),
+                                    "Scanner" to scanStatusLabel(activeStatus),
+                                    "Scan Capabilities" to scanCapabilitiesLabel(activeStatus),
+                                    "Connected At" to (activeStatus.connectedAt?.let { timeFormat.format(Date(it)) } ?: "N/A")
                                 )
 
                                 details.forEach { (label, value) ->
@@ -656,19 +685,21 @@ fun PrintServerApp(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Text(
                                             text = label,
                                             fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.Medium
                                         )
                                         Text(
                                             text = value,
                                             fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                 }
@@ -676,10 +707,15 @@ fun PrintServerApp(
                         }
 
                         // Live Print Queue
-                        QueueCard(entries = queueEntries, onCancel = onCancelJob)
+                        QueueCard(entries = queueEntries, nowMs = nowMinuteMs, onCancel = onCancelJob)
 
                         // Activity Log Feed
-                        ActivityCard(entries = activityEntries, onRetry = onRetryJob)
+                        ActivityCard(
+                            entries = activityEntries,
+                            retryableJobIds = retryableJobIds,
+                            nowMs = nowMinuteMs,
+                            onRetry = onRetryJob,
+                        )
                     }
                 }
             }
@@ -741,11 +777,11 @@ private fun RestrictedAccessDialog(
     onDismiss: () -> Unit,
     onSave: (Boolean, String) -> String?,
 ) {
-    var restricted by remember(settings) {
+    var restricted by rememberSaveable(settings) {
         mutableStateOf(settings.mode == ClientAccessMode.RESTRICTED)
     }
-    var rules by remember(settings) { mutableStateOf(settings.rules.joinToString("\n")) }
-    var error by remember(settings) { mutableStateOf<String?>(null) }
+    var rules by rememberSaveable(settings) { mutableStateOf(settings.rules.joinToString("\n")) }
+    var error by rememberSaveable(settings) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -826,7 +862,7 @@ private fun ScanStatusCard(
     onScanToneSettingsChange: (brightness: Int, contrast: Int) -> Unit,
 ) {
     val progress = status.scanProgress
-    var nowMs by remember(progress?.startedAtMs, progress?.phase) { mutableStateOf(System.currentTimeMillis()) }
+    var nowMs by remember(progress?.startedAtMs, progress?.phase) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(progress?.startedAtMs, progress?.phase, status.scanState) {
         while (progress != null && status.scanState == ScanState.SCANNING) {
             nowMs = System.currentTimeMillis()
@@ -842,8 +878,10 @@ private fun ScanStatusCard(
                     progress.outputBytes?.let { append(" · ${formatBytes(it)}") }
                     append(" · eSCL ready for the client")
                 }
-            } else {
+            } else if (status.ip != null && status.scanPort != null) {
                 "eSCL available at http://${status.ip}:${status.scanPort}/eSCL"
+            } else {
+                "eSCL scanner ready"
             },
             Color(0xFF4CAF50),
         )
@@ -974,9 +1012,12 @@ private fun ScanToneSlider(label: String, value: Int, onValueChange: (Int) -> Un
         }
         Slider(
             value = value.toFloat(),
-            onValueChange = { onValueChange(it.toInt()) },
+            onValueChange = { onValueChange(it.roundToInt()) },
             valueRange = ScanTone.MIN.toFloat()..ScanTone.MAX.toFloat(),
             steps = 39,
+            modifier = Modifier.semantics {
+                contentDescription = "$label, range ${ScanTone.MIN} to ${ScanTone.MAX}, neutral ${ScanTone.DEFAULT}"
+            },
         )
     }
 }
@@ -1091,7 +1132,7 @@ private fun SupplyRow(cartridge: SupplyCartridge, color: Color) {
 }
 
 @Composable
-private fun QueueCard(entries: List<QueueEntry>, onCancel: (Int) -> Unit) {
+private fun QueueCard(entries: List<QueueEntry>, nowMs: Long, onCancel: (Int) -> Unit) {
     if (entries.isEmpty()) return
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1109,7 +1150,7 @@ private fun QueueCard(entries: List<QueueEntry>, onCancel: (Int) -> Unit) {
             )
             Spacer(modifier = Modifier.height(12.dp))
             entries.forEachIndexed { index, entry ->
-                QueueRow(entry = entry, onCancel = { onCancel(entry.id) })
+                QueueRow(entry = entry, nowMs = nowMs, onCancel = { onCancel(entry.id) })
                 if (index != entries.lastIndex) {
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -1119,7 +1160,7 @@ private fun QueueCard(entries: List<QueueEntry>, onCancel: (Int) -> Unit) {
 }
 
 @Composable
-private fun QueueRow(entry: QueueEntry, onCancel: () -> Unit) {
+private fun QueueRow(entry: QueueEntry, nowMs: Long, onCancel: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1136,9 +1177,9 @@ private fun QueueRow(entry: QueueEntry, onCancel: () -> Unit) {
                 else -> "Queued" + (entry.position?.let { " · #$it" } ?: "")
             }
             Text(
-                text = "$statusLabel · ${elapsedSince(entry.submittedAtMs)} · ${formatBytes(entry.sizeBytes)}",
+                text = "$statusLabel · ${elapsedSince(entry.submittedAtMs, nowMs)} · ${formatBytes(entry.sizeBytes)}",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (entry.state == JobState.PENDING) {
@@ -1149,8 +1190,8 @@ private fun QueueRow(entry: QueueEntry, onCancel: () -> Unit) {
     }
 }
 
-private fun elapsedSince(startMs: Long): String {
-    val minutes = (System.currentTimeMillis() - startMs) / 60_000
+private fun elapsedSince(startMs: Long, nowMs: Long): String {
+    val minutes = (nowMs - startMs) / 60_000
     return when {
         minutes < 1 -> "just now"
         minutes < 60 -> "${minutes}m"
@@ -1159,8 +1200,14 @@ private fun elapsedSince(startMs: Long): String {
 }
 
 @Composable
-private fun ActivityCard(entries: List<ActivityEntry>, onRetry: (Int) -> Unit) {
+private fun ActivityCard(
+    entries: List<ActivityEntry>,
+    retryableJobIds: Set<Int>,
+    nowMs: Long,
+    onRetry: (Int) -> Unit,
+) {
     var expandedId by remember { mutableStateOf<Int?>(null) }
+    var showAll by remember { mutableStateOf(false) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1186,26 +1233,38 @@ private fun ActivityCard(entries: List<ActivityEntry>, onRetry: (Int) -> Unit) {
                     Icon(
                         imageVector = Icons.Default.Print,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(32.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "No print jobs yet this session.",
                         fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                    items(entries, key = { it.id }) { entry ->
-                        ActivityRow(
-                            entry = entry,
-                            expanded = expandedId == entry.id,
-                            onClick = { expandedId = if (expandedId == entry.id) null else entry.id },
-                            onRetry = { entry.jobId?.let(onRetry) },
-                            canRetry = entry.jobId?.let { QueueState.isRetryable(it) } ?: false,
-                        )
+                val visible = if (showAll || entries.size <= 15) entries else entries.take(15)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    visible.forEach { entry ->
+                        key(entry.id) {
+                            ActivityRow(
+                                entry = entry,
+                                nowMs = nowMs,
+                                expanded = expandedId == entry.id,
+                                onClick = { expandedId = if (expandedId == entry.id) null else entry.id },
+                                onRetry = { entry.jobId?.let(onRetry) },
+                                canRetry = entry.jobId?.let { it in retryableJobIds } ?: false,
+                            )
+                        }
+                    }
+                    if (entries.size > 15) {
+                        TextButton(
+                            onClick = { showAll = !showAll },
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) {
+                            Text(if (showAll) "Show less" else "Show all (${entries.size})")
+                        }
                     }
                 }
             }
@@ -1214,7 +1273,14 @@ private fun ActivityCard(entries: List<ActivityEntry>, onRetry: (Int) -> Unit) {
 }
 
 @Composable
-private fun ActivityRow(entry: ActivityEntry, expanded: Boolean, onClick: () -> Unit, onRetry: () -> Unit, canRetry: Boolean) {
+private fun ActivityRow(
+    entry: ActivityEntry,
+    nowMs: Long,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    onRetry: () -> Unit,
+    canRetry: Boolean,
+) {
     val (dotColor, label) = when (entry.status) {
         ActivityStatus.PRINTED -> Color(0xFF4CAF50) to "Printed"
         ActivityStatus.PRINTING -> MaterialTheme.colorScheme.primary to "Printing…"
@@ -1263,9 +1329,9 @@ private fun ActivityRow(entry: ActivityEntry, expanded: Boolean, onClick: () -> 
                 }
             }
             Text(
-                text = relativeTime(entry),
+                text = relativeTime(entry, nowMs),
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (canRetry) {
@@ -1295,24 +1361,29 @@ private fun ActivityRow(entry: ActivityEntry, expanded: Boolean, onClick: () -> 
 
 @Composable
 private fun DetailLine(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(
             text = label,
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium
         )
         Text(
             text = value,
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
 }
 
-private fun relativeTime(entry: ActivityEntry): String {
-    val elapsedMs = System.currentTimeMillis() - entry.startedAt
+private fun relativeTime(entry: ActivityEntry, nowMs: Long): String {
+    val elapsedMs = nowMs - entry.startedAt
     val minutes = elapsedMs / 60_000
     return when {
         entry.status == ActivityStatus.PRINTING && entry.completedAt == null && minutes < 1 -> "now"

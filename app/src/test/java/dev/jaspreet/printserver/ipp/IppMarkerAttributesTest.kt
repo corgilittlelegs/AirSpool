@@ -27,7 +27,10 @@ class IppMarkerAttributesTest {
         assertEquals(listOf("ink-cartridge", "ink-cartridge"), attrs["marker-types"]!!.strings())
         assertEquals(listOf("#000000", "#00FFFF#FF00FF#FFFF00"), attrs["marker-colors"]!!.strings())
         assertEquals(listOf(63, 12), IntType.Set("marker-levels").coerce(attrs["marker-levels"]!!)!!.toList())
-        assertEquals(listOf("63% remaining", "Low ink"), attrs["marker-message"]!!.strings())
+        assertEquals(
+            "Black cartridge: 63% remaining; Tri color cartridge: Low ink",
+            attrs["marker-message"]!!.strings().single(),
+        )
     }
 
     @Test

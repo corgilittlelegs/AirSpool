@@ -9,7 +9,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -42,8 +41,8 @@ private val LightColorScheme = lightColorScheme(
     onSurface = Charcoal,
     primaryContainer = DarkNavy,
     onPrimaryContainer = PureWhite,
-    surfaceVariant = OffWhite,
-    onSurfaceVariant = MediumGray
+    surfaceVariant = LightSlate,
+    onSurfaceVariant = Charcoal
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -55,7 +54,7 @@ private val DarkColorScheme = darkColorScheme(
     onBackground = OffWhite,
     surface = Color(0xFF1E293B), // Tailwind Slate 800
     onSurface = PureWhite,
-    primaryContainer = Color(0xFF0F172A),
+    primaryContainer = DarkNavy,
     onPrimaryContainer = PureWhite,
     surfaceVariant = Color(0xFF334155), // Tailwind Slate 700
     onSurfaceVariant = LightSlate
@@ -99,7 +98,6 @@ val PrintServerTypography = Typography(
     )
 )
 
-@Suppress("DEPRECATION")
 @Composable
 fun PrintServerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -121,13 +119,8 @@ fun PrintServerTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             window?.let {
-                it.statusBarColor = Color.Transparent.toArgb()
-                it.navigationBarColor = Color.Transparent.toArgb()
-                
                 val insetsController = WindowCompat.getInsetsController(it, view)
-                // The top bar now matches the main background, so we adapt status bar icons dynamically
                 insetsController.isAppearanceLightStatusBars = !darkTheme
-                // The navigation bar area is also the background color, so we match the system theme
                 insetsController.isAppearanceLightNavigationBars = !darkTheme
             }
         }

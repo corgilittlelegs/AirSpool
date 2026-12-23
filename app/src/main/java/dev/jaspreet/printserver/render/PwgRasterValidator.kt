@@ -35,6 +35,7 @@ internal class PwgRasterValidator(
         }
 
         var pages = 0
+        var firstPage: Page? = null
         var totalDecodedBytes = 0L
         while (true) {
             val header = reader.readHeaderOrEof() ?: break
@@ -44,6 +45,19 @@ internal class PwgRasterValidator(
             }
 
             val page = parseHeader(header, pages)
+            val reference = firstPage
+            if (reference == null) {
+                firstPage = page
+            } else if (
+                page.width > reference.width ||
+                page.bytesPerLine > reference.bytesPerLine ||
+                page.colorSpace != reference.colorSpace
+            ) {
+                throw invalid(
+                    "page $pages format/size (${page.width}x${page.height}, ${page.bytesPerLine} bpl, cs=${page.colorSpace}) " +
+                        "is incompatible with page 1 (${reference.width}x${reference.height}, ${reference.bytesPerLine} bpl, cs=${reference.colorSpace})",
+                )
+            }
             val decodedPageBytes = page.bytesPerLine.toLong() * page.height.toLong()
             if (decodedPageBytes > limits.maxTotalRasterBytes - totalDecodedBytes) {
                 throw invalid("decoded raster data exceeds ${limits.maxTotalRasterBytes} bytes")
@@ -112,7 +126,7 @@ internal class PwgRasterValidator(
             throw invalid("page $pageNumber contains unsupported device compression or row controls")
         }
 
-        return Page(width, height, bytesPerLine, (bitsPerPixel / 8L).toInt())
+        return Page(width, height, bytesPerLine, (bitsPerPixel / 8L).toInt(), colorSpace)
     }
 
     private fun validateCompressedRows(reader: BoundedReader, page: Page, pageNumber: Int) {
@@ -153,6 +167,7 @@ internal class PwgRasterValidator(
         val height: Int,
         val bytesPerLine: Int,
         val bytesPerPixel: Int,
+        val colorSpace: Long,
     )
 
     private class BoundedReader(private val input: InputStream, private val maxBytes: Long) {

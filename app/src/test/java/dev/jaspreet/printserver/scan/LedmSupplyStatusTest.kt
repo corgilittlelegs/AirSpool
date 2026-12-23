@@ -105,4 +105,21 @@ class LedmSupplyStatusTest {
         assertEquals("/DevMgmt/ProductStatusDyn.xml", result.sourcePath)
         assertEquals(55, result.cartridges.single().levelPercent)
     }
+
+    @Test
+    fun `parses consumable blocks carrying xmlns URLs containing slashes`() {
+        val xml = """
+            <ccdyn:ConsumableConfigDyn xmlns:ccdyn="http://www.hp.com/schemas/imaging/con/ledm/consumableconfigdyn/2007/11/19">
+                <ccdyn:ConsumableInfo xmlns:dd="http://www.hp.com/schemas/imaging/con/dictionaries/1.0/">
+                    <dd:ConsumableLabelCode>CMY</dd:ConsumableLabelCode>
+                    <dd:ConsumablePercentageLevelRemaining>42</dd:ConsumablePercentageLevelRemaining>
+                    <dd:EmptyMarker/>
+                </ccdyn:ConsumableInfo>
+            </ccdyn:ConsumableConfigDyn>
+        """.trimIndent()
+        val parsed = LedmSupplyStatus.parseCartridges(xml)
+        assertEquals(1, parsed.size)
+        assertEquals("CMY", parsed.single().name)
+        assertEquals(42, parsed.single().levelPercent)
+    }
 }

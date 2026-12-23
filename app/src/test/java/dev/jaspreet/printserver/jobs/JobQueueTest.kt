@@ -54,6 +54,7 @@ class JobQueueTest {
         val q = JobQueue(
             FakeRenderingPipeline(failWith = IOException("bad pdf")),
             LegacyPrinterSession { FakePrinterTransport { ByteArray(0) } },
+            maxActiveJobs = 250,
         ) { done.countDown() }
         queue = q
         val id = q.submit(spool, "broken-doc")
@@ -400,6 +401,7 @@ class JobQueueTest {
         val q = JobQueue(
             FakeRenderingPipeline(failWith = IOException("bad pdf")),
             LegacyPrinterSession { FakePrinterTransport { ByteArray(0) } },
+            maxActiveJobs = 250,
         ) { done.incrementAndGet(); finishedAll.countDown() }
         queue = q
         val firstSpool = pdf()
@@ -446,6 +448,26 @@ class JobQueueTest {
     }
 
     @Test
+    fun `canceling or failing reservations releases per-client reservation quota`() {
+        val q = JobQueue(
+            FakeRenderingPipeline(),
+            LegacyPrinterSession { FakePrinterTransport { ByteArray(0) } },
+            maxReservedJobsPerClient = 2,
+        )
+        queue = q
+
+        val r1 = q.reserve(pdf(), "r1", clientAddress = "192.168.1.10")
+        val r2 = q.reserve(pdf(), "r2", clientAddress = "192.168.1.10")
+        assertTrue(q.cancel(r1))
+        assertTrue(q.fail(r2, "document-receive-error"))
+
+        // Both slots must be free again for the same client.
+        val r3 = q.reserve(pdf(), "r3", clientAddress = "192.168.1.10")
+        val r4 = q.reserve(pdf(), "r4", clientAddress = "192.168.1.10")
+        assertTrue(r3 > r2 && r4 > r3)
+    }
+
+    @Test
     fun `retry on a non-ABORTED job returns null`() {
         val printer = FakePrinterTransport { ByteArray(0) }
         val done = CountDownLatch(1)
@@ -470,6 +492,7 @@ class JobQueueTest {
         val q = JobQueue(
             FakeRenderingPipeline(failWith = IOException("bad pdf")),
             LegacyPrinterSession { FakePrinterTransport { ByteArray(0) } },
+            maxActiveJobs = 250,
         ) { done.countDown() }
         queue = q
         val firstId = q.submit(pdf(), "job-0")
@@ -571,6 +594,7 @@ class JobQueueTest {
         val q = JobQueue(
             FakeRenderingPipeline(failWith = IOException("bad pdf")),
             LegacyPrinterSession { FakePrinterTransport { ByteArray(0) } },
+            maxActiveJobs = 250,
         ) { done.countDown() }
         queue = q
         val id = q.submit(spool, "broken-doc")

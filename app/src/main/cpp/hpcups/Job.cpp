@@ -74,6 +74,17 @@ DRIVER_ERROR Job::Init(SystemServices *pSystemServices, JobAttributes *job_attrs
     m_pEncap = encap_intf;
     m_pSys = pSystemServices;
 
+    // Reset per-job raster counters and scratch buffers because this Job instance is
+    // reused across jobs inside the persistent Android :renderer process.
+    skipcount = 0;
+    m_bDataSent = false;
+    m_iRaster = 0;
+    m_iBlanks = 0;
+    if (m_pBlackRaster) {
+        delete [] m_pBlackRaster;
+        m_pBlackRaster = NULL;
+    }
+
     //m_job_attributes = job_attrs;
     memcpy(&m_job_attributes, job_attrs, sizeof(m_job_attributes));
 
@@ -289,11 +300,14 @@ DRIVER_ERROR Job::Configure()
 
 DRIVER_ERROR Job::setBlackRaster()
 {
-    if (!m_pBlackRaster) {
-        m_pBlackRaster = new BYTE[m_job_attributes.media_attributes.printable_width];
-        NEWCHECK(m_pBlackRaster);
+    if (m_pBlackRaster) {
+        delete [] m_pBlackRaster;
+        m_pBlackRaster = NULL;
     }
-    memset(m_pBlackRaster, 0, m_job_attributes.media_attributes.printable_width);
+    size_t size = (size_t)m_job_attributes.media_attributes.printable_width;
+    m_pBlackRaster = new BYTE[size];
+    NEWCHECK(m_pBlackRaster);
+    memset(m_pBlackRaster, 0, size);
 
     return NO_ERROR;
 } //setBlackRaster
@@ -301,9 +315,10 @@ DRIVER_ERROR Job::setBlackRaster()
 DRIVER_ERROR Job::setBlankRaster()
 {
     if (m_pBlankRaster) {
-        delete m_pBlankRaster;
+        delete [] m_pBlankRaster;
+        m_pBlankRaster = NULL;
     }
-    size_t    size = m_job_attributes.media_attributes.printable_width * 3;
+    size_t    size = (size_t)m_job_attributes.media_attributes.printable_width * 3;
     m_pBlankRaster = new BYTE[size];
     NEWCHECK(m_pBlankRaster);
     memset(m_pBlankRaster, 0xFF, size);

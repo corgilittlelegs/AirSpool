@@ -33,7 +33,7 @@ class Ipv4AccessRule private constructor(
             val addressText = if (slash >= 0) trimmed.substring(0, slash) else trimmed
             val prefix = if (slash >= 0) {
                 val text = trimmed.substring(slash + 1)
-                if (text.isEmpty() || !text.all(Char::isDigit)) return null
+                if (text.isEmpty() || text.any { it !in '0'..'9' }) return null
                 text.toIntOrNull()?.takeIf { it in 0..32 } ?: return null
             } else {
                 32
@@ -47,7 +47,7 @@ class Ipv4AccessRule private constructor(
             if (parts.size != 4) return null
             var result = 0u
             for (part in parts) {
-                if (part.isEmpty() || !part.all(Char::isDigit)) return null
+                if (part.isEmpty() || part.any { it !in '0'..'9' }) return null
                 if (part.length > 1 && part[0] == '0') return null
                 val octet = part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
                 result = (result shl 8) or octet.toUInt()
@@ -95,7 +95,7 @@ fun interface ClientAccessGate {
 class PolicyClientAccessGate(
     private val policyProvider: () -> ClientAccessPolicy,
     private val onRejected: (clientAddress: String?, service: NetworkService) -> Unit = { _, _ -> },
-    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
     private val rejectionWindowMs: Long = 30_000L,
     private val maxTrackedRejections: Int = 256,
 ) : ClientAccessGate {
@@ -107,15 +107,18 @@ class PolicyClientAccessGate(
         val now = clockMs()
         val shouldReport = synchronized(rejectionTimes) {
             val previous = rejectionTimes[key]
-            rejectionTimes[key] = now
-            while (rejectionTimes.size > maxTrackedRejections) {
-                val eldest = rejectionTimes.entries.iterator()
-                if (eldest.hasNext()) {
-                    eldest.next()
-                    eldest.remove()
+            val report = previous == null || now - previous >= rejectionWindowMs
+            if (report) {
+                rejectionTimes[key] = now
+                while (rejectionTimes.size > maxTrackedRejections) {
+                    val eldest = rejectionTimes.entries.iterator()
+                    if (eldest.hasNext()) {
+                        eldest.next()
+                        eldest.remove()
+                    }
                 }
             }
-            previous == null || now - previous >= rejectionWindowMs
+            report
         }
         if (shouldReport) onRejected(clientAddress, service)
         return false

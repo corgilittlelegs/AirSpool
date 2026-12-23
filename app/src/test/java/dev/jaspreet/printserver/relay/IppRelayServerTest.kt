@@ -246,6 +246,105 @@ class IppRelayServerTest {
         assertEquals("len=${body.size}", respBody)
     }
 
+    @Test
+    fun `handles Expect 100-continue on application ipp without deadlocking`() {
+        val port = startServer()
+        val body = byteArrayOf(0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x03)
+        java.net.Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 3_000
+            val out = socket.getOutputStream()
+            val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+            val headers = "POST /ipp/print HTTP/1.1\r\n" +
+                "Host: localhost\r\n" +
+                "Content-Type: application/ipp\r\n" +
+                "Expect: 100-continue\r\n" +
+                "Content-Length: ${body.size}\r\n" +
+                "Connection: close\r\n\r\n"
+            out.write(headers.toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+
+            val interim = input.readLine()
+            assertEquals("HTTP/1.1 100 Continue", interim)
+            assertEquals("", input.readLine())
+
+            out.write(body)
+            out.flush()
+
+            val finalStatus = input.readLine()
+            assertEquals("HTTP/1.1 200 OK", finalStatus)
+        }
+        val entries = awaitSettledEntries()
+        assertEquals(1, entries.size)
+        assertEquals(ActivityStatus.PRINTED, entries[0].status)
+    }
+
+    @Test
+    fun `records chunked Print-Job activity without altering forwarded wire bytes`() {
+        val body = byteArrayOf(0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x03)
+        val chunked = byteArrayOf('2'.code.toByte(), 0x0D, 0x0A, body[0], body[1], 0x0D, 0x0A) +
+            byteArrayOf('7'.code.toByte(), 0x0D, 0x0A) +
+            body.copyOfRange(2, body.size) +
+            "\r\n0\r\n\r\n".toByteArray(Charsets.ISO_8859_1)
+        val printer = FakePrinterTransport { req ->
+            val rawBody = req.copyOfRange(indexOfHeaderEnd(req), req.size)
+            assertTrue("chunked wire bytes must be preserved verbatim", rawBody.contentEquals(chunked))
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray(Charsets.ISO_8859_1)
+        }
+        val s = IppRelayServer(port = 0, pool = ChannelPool(listOf(printer)))
+        s.start(bindAddress = null)
+        server = s
+
+        java.net.Socket("127.0.0.1", s.actualPort).use { socket ->
+            socket.soTimeout = 3_000
+            val out = socket.getOutputStream()
+            val req = "POST /ipp/print HTTP/1.1\r\n" +
+                "Host: localhost\r\n" +
+                "Content-Type: application/ipp\r\n" +
+                "Transfer-Encoding: chunked\r\n" +
+                "Connection: close\r\n\r\n"
+            out.write(req.toByteArray(Charsets.ISO_8859_1))
+            out.write(chunked)
+            out.flush()
+            val resp = socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+            assertTrue(resp.startsWith("HTTP/1.1 200 OK"))
+        }
+        val entries = awaitSettledEntries()
+        assertEquals(1, entries.size)
+        assertEquals(ActivityStatus.PRINTED, entries[0].status)
+    }
+
+    @Test
+    fun `short application ipp body does not steal bytes from next keep-alive request`() {
+        val printer = FakePrinterTransport { req ->
+            val rawBody = req.copyOfRange(indexOfHeaderEnd(req), req.size).toString(Charsets.ISO_8859_1)
+            val body = "body=$rawBody"
+            ("HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n$body").toByteArray(Charsets.ISO_8859_1)
+        }
+        val s = IppRelayServer(port = 0, pool = ChannelPool(listOf(printer)))
+        s.start(bindAddress = null)
+        server = s
+
+        java.net.Socket("127.0.0.1", s.actualPort).use { socket ->
+            socket.soTimeout = 3_000
+            val out = socket.getOutputStream()
+            val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+            val req1 = "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 2\r\n\r\nab"
+            val req2 = "POST /ipp/print HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz"
+            out.write((req1 + req2).toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+
+            assertEquals("HTTP/1.1 200 OK", input.readLine())
+            assertEquals("Content-Length: 7", input.readLine())
+            assertEquals("", input.readLine())
+            assertEquals("body=ab", CharArray(7).also { input.read(it) }.concatToString())
+
+            assertEquals("HTTP/1.1 200 OK", input.readLine())
+            assertEquals("Content-Length: 8", input.readLine())
+            assertEquals("", input.readLine())
+            assertEquals("body=xyz", CharArray(8).also { input.read(it) }.concatToString())
+        }
+    }
+
     /** Index just past the first bare-CRLF-CRLF (HTTP header/body boundary) in [bytes]. */
     private fun indexOfHeaderEnd(bytes: ByteArray): Int {
         val marker = byteArrayOf(0x0D, 0x0A, 0x0D, 0x0A)

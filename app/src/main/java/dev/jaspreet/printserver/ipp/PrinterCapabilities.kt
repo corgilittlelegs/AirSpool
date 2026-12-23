@@ -43,6 +43,10 @@ class PrinterCapabilities(
     val qualityModesSupported: List<PrintQuality>,
     val qualityModeDefault: PrintQuality,
 ) {
+    init {
+        require(formats.isNotEmpty()) { "document formats must not be empty" }
+    }
+
     private val createdAtNanos = System.nanoTime()
 
     fun asPrinterAttributes(): AttributeGroup = groupOf(
@@ -54,7 +58,7 @@ class PrinterCapabilities(
         Types.uriAuthenticationSupported.of("none"),
         Types.uriSecuritySupported.of("none"),
         Types.multipleDocumentJobsSupported.of(false),
-        Types.printerUpTime.of(((System.nanoTime() - createdAtNanos) / 1_000_000_000L).toInt()),
+        Types.printerUpTime.of(((System.nanoTime() - createdAtNanos) / 1_000_000_000L).toInt().coerceAtLeast(1)),
         Types.printerName.of(makeAndModel),
         Types.printerMakeAndModel.of(makeAndModel),
         Types.printerState.of(com.hp.jipp.model.PrinterState.idle),
@@ -124,7 +128,14 @@ class PrinterCapabilities(
     private fun urfTokens(): List<String> {
         val pq = qualityModesSupported.map { it.code }.sorted().joinToString("-")
         val rs = resolutionsDpiSupported.sorted().joinToString("-")
-        return listOf("V1.4", "CP1", "PQ$pq", "RS$rs", "W8", "SRGB24")
+        return buildList {
+            add("V1.4")
+            add("CP1")
+            add("PQ$pq")
+            add("RS$rs")
+            add("W8")
+            if (color) add("SRGB24")
+        }
     }
 
     private fun mediaColDatabaseEntry(mediaSizeName: String): MediaColDatabase {

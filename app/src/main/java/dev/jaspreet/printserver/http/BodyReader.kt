@@ -43,14 +43,10 @@ object BodyReader {
         var total = 0L
         while (true) {
             val sizeLine = HttpHead.readLine(from) ?: throw IOException("EOF at chunk size")
-            val size = sizeLine.substringBefore(';').trim().toLongOrNull(16)
-                ?: throw IOException("Bad chunk size: $sizeLine")
-            if (size < 0L) throw IOException("Negative chunk size: $sizeLine")
+            val size = parseChunkSize(sizeLine)
             if (size == 0L) {
-                while (true) {
-                    val line = HttpHead.readLine(from) ?: throw IOException("EOF in trailers")
-                    if (line.isEmpty()) return
-                }
+                readChunkTrailers(from)
+                return
             }
             // A chunked body has no advance total, so the limit is checked cumulatively
             // per chunk instead of up front the way Content-Length allows.

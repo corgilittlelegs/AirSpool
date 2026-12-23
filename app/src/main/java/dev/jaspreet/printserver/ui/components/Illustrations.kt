@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Print
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -48,13 +47,21 @@ fun UsbConnectionIllustration(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(160.dp),
+            .defaultMinSize(minHeight = 140.dp),
         contentAlignment = Alignment.Center
     ) {
         // We draw the connecting USB cable in the background
         Canvas(modifier = Modifier.fillMaxSize()) {
             val width = size.width
             val height = size.height
+
+            val curveDrop = 24.dp.toPx()
+            val curveLift = 8.dp.toPx()
+            val cableStroke = 2.5.dp.toPx()
+            val pulseRadius = 3.5.dp.toPx()
+            val pulseGlowRadius = 7.dp.toPx()
+            val plugWidth = 8.dp.toPx()
+            val plugHeight = 7.dp.toPx()
 
             // Coordinates for phone bottom center and printer left-middle
             val phoneBottomX = width * 0.28f
@@ -67,8 +74,8 @@ fun UsbConnectionIllustration(
             val path = Path().apply {
                 moveTo(phoneBottomX, phoneBottomY)
                 cubicTo(
-                    phoneBottomX, phoneBottomY + 60f,
-                    printerConnectX - 20f, printerConnectY + 20f,
+                    phoneBottomX, phoneBottomY + curveDrop,
+                    printerConnectX - curveLift, printerConnectY + curveLift,
                     printerConnectX, printerConnectY
                 )
             }
@@ -76,7 +83,7 @@ fun UsbConnectionIllustration(
             drawPath(
                 path = path,
                 color = lineColor.copy(alpha = 0.5f),
-                style = Stroke(width = 6f, cap = StrokeCap.Round)
+                style = Stroke(width = cableStroke, cap = StrokeCap.Round)
             )
 
             // Calculate USB pulse position along the Bezier curve
@@ -85,9 +92,9 @@ fun UsbConnectionIllustration(
             val p0x = phoneBottomX
             val p0y = phoneBottomY
             val p1x = phoneBottomX
-            val p1y = phoneBottomY + 60f
-            val p2x = printerConnectX - 20f
-            val p2y = printerConnectY + 20f
+            val p1y = phoneBottomY + curveDrop
+            val p2x = printerConnectX - curveLift
+            val p2y = printerConnectY + curveLift
             val p3x = printerConnectX
             val p3y = printerConnectY
 
@@ -97,20 +104,20 @@ fun UsbConnectionIllustration(
             // Draw the pulse glow
             drawCircle(
                 color = accentColor,
-                radius = 8f,
+                radius = pulseRadius,
                 center = Offset(pulseX, pulseY)
             )
             drawCircle(
                 color = accentColor.copy(alpha = 0.3f),
-                radius = 16f,
+                radius = pulseGlowRadius,
                 center = Offset(pulseX, pulseY)
             )
 
             // Draw USB Plug head near printer
             drawRect(
                 color = accentColor,
-                topLeft = Offset(printerConnectX - 18f, printerConnectY - 8f),
-                size = androidx.compose.ui.geometry.Size(18f, 16f)
+                topLeft = Offset(printerConnectX - plugWidth, printerConnectY - plugHeight / 2f),
+                size = androidx.compose.ui.geometry.Size(plugWidth, plugHeight)
             )
         }
 
@@ -256,7 +263,7 @@ fun WirelessSharingIllustration(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(160.dp),
+            .defaultMinSize(minHeight = 130.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -320,13 +327,16 @@ fun WirelessSharingIllustration(
                 // Draw central dot
                 drawCircle(
                     color = accentColor,
-                    radius = 6f,
+                    radius = 3.dp.toPx(),
                     center = Offset(centerX, centerY)
                 )
 
+                val waveStep = 9.dp.toPx()
+                val waveStroke = 2.5.dp.toPx()
+
                 // Draw concentric wireless wave arcs (left and right)
                 for (i in 1..3) {
-                    val radius = 18f * i
+                    val radius = waveStep * i
                     
                     // We calculate alpha dynamically based on current animated time.
                     val distance = abs(time - i)
@@ -341,7 +351,7 @@ fun WirelessSharingIllustration(
                         useCenter = false,
                         topLeft = Offset(centerX - radius, centerY - radius),
                         size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
-                        style = Stroke(width = 5f, cap = StrokeCap.Round)
+                        style = Stroke(width = waveStroke, cap = StrokeCap.Round)
                     )
 
                     // Left-facing waves
@@ -352,7 +362,7 @@ fun WirelessSharingIllustration(
                         useCenter = false,
                         topLeft = Offset(centerX - radius, centerY - radius),
                         size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
-                        style = Stroke(width = 5f, cap = StrokeCap.Round)
+                        style = Stroke(width = waveStroke, cap = StrokeCap.Round)
                     )
                 }
             }

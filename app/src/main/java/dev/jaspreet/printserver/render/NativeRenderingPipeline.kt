@@ -38,6 +38,7 @@ class NativeRenderingPipeline(
         // function rather than reflecting into a private method or hand-copying the DRAFT=300/
         // NORMAL,HIGH=600 rule (which could then silently drift from the real renderer).
         internal fun dpiFor(quality: PrintQuality): Int = if (quality == PrintQuality.DRAFT) 300 else 600
+        private const val MAX_JPEG_DECODE_PIXELS = 24_000_000L
     }
 
     override fun render(document: File, output: File, format: String, quality: PrintQuality, colorMode: ColorMode) {
@@ -88,21 +89,33 @@ class NativeRenderingPipeline(
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || declaredPixels > limits.maxPixelsPerPage) {
             throw IOException("JPEG dimensions ${bounds.outWidth}x${bounds.outHeight} exceed limit")
         }
-        val bitmap = BitmapFactory.decodeFile(jpeg.absolutePath)
+        var sampleSize = 1
+        val targetPixels = minOf(limits.maxPixelsPerPage, MAX_JPEG_DECODE_PIXELS)
+        while ((bounds.outWidth / sampleSize).toLong() * (bounds.outHeight / sampleSize).toLong() > targetPixels) {
+            sampleSize *= 2
+        }
+        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = BitmapFactory.decodeFile(jpeg.absolutePath, decodeOptions)
             ?: throw IOException("Could not decode JPEG")
         try {
             val width = bitmap.width
             val height = bitmap.height
-            val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-            // hpcups expects packed RGB triplets, row-major — same layout PpmImage
-            // produces from Ghostscript's ppmraw output.
-            val rgb = ByteArray(width * height * 3)
+            val pixelsLong = width.toLong() * height.toLong()
+            if (width <= 0 || height <= 0 || pixelsLong > limits.maxPixelsPerPage || pixelsLong > Int.MAX_VALUE / 3L) {
+                throw IOException("Decoded JPEG dimensions ${width}x$height exceed limit")
+            }
+            // Convert row-by-row to avoid holding a second full-frame IntArray in heap
+            // alongside the ARGB_8888 bitmap and packed RGB buffer.
+            val rowPixels = IntArray(width)
+            val rgb = ByteArray((pixelsLong * 3L).toInt())
             var i = 0
-            for (pixel in pixels) {
-                rgb[i++] = ((pixel shr 16) and 0xFF).toByte()
-                rgb[i++] = ((pixel shr 8) and 0xFF).toByte()
-                rgb[i++] = (pixel and 0xFF).toByte()
+            for (y in 0 until height) {
+                bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
+                for (pixel in rowPixels) {
+                    rgb[i++] = ((pixel shr 16) and 0xFF).toByte()
+                    rgb[i++] = ((pixel shr 8) and 0xFF).toByte()
+                    rgb[i++] = (pixel and 0xFF).toByte()
+                }
             }
             val code = HpcupsNative.encodeGuarded(rgb, width, height, dpi, ppdPath, output.absolutePath, options)
             checkResult(code, format, quality, colorMode)
@@ -116,7 +129,8 @@ class NativeRenderingPipeline(
         pdf: File, output: File, dpi: Int, options: String,
         format: String, quality: PrintQuality, colorMode: ColorMode,
     ) {
-        val pageDir = File(workDir, "pages-${System.nanoTime()}").apply { mkdirs() }
+        val renderTmpRoot = File(workDir, "render-tmp").apply { mkdirs() }
+        val pageDir = File(renderTmpRoot, "pages-${System.nanoTime()}").apply { mkdirs() }
         try {
             val pattern = File(pageDir, "page-%03d.ppm")
             GhostscriptRenderer(dpi, limits.maxPages).renderToPpm(pdf, pattern)
