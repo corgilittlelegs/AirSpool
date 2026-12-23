@@ -18,7 +18,7 @@
 
 **Git note:** Same as Tier-1 plan — skip Commit steps if the repo still isn't initialized.
 
-Path shorthands: `SRC = app/src/main/java/dev/jaspreet/printserver`, `TST = app/src/test/java/dev/jaspreet/printserver`, `CPP = app/src/main/cpp`, `NATIVE = native/` (build scripts + downloaded sources, not shipped in APK).
+Path shorthands: `SRC = app/src/main/java/dev/jaspreet/airspool`, `TST = app/src/test/java/dev/jaspreet/airspool`, `CPP = app/src/main/cpp`, `NATIVE = native/` (build scripts + downloaded sources, not shipped in APK).
 
 ---
 
@@ -51,7 +51,7 @@ Inside `android { ... }` (sibling of `defaultConfig`) add:
 `CPP/CMakeLists.txt`:
 ```cmake
 cmake_minimum_required(VERSION 3.22.1)
-project(printserver_native C CXX)
+project(airspool_native C CXX)
 
 # Real targets (gsjni, hpcupsjni) are added in Tasks 3 and 4.
 add_library(placeholder SHARED placeholder.c)
@@ -60,7 +60,7 @@ add_library(placeholder SHARED placeholder.c)
 `CPP/placeholder.c`:
 ```c
 /* Keeps the CMake build green until real native targets land (Tasks 3-4). */
-int printserver_native_placeholder(void) { return 0; }
+int airspool_native_placeholder(void) { return 0; }
 ```
 
 Append to `.gitignore`:
@@ -200,7 +200,7 @@ git commit -m "build: cross-compiled Ghostscript 10.03.1 for arm64 Android"
  * Ghostscript is not reentrant: callers must serialize (JobQueue does).
  */
 JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_GhostscriptNative_run(JNIEnv *env, jobject thiz, jobjectArray jargs) {
+Java_dev_jaspreet_airspool_render_GhostscriptNative_run(JNIEnv *env, jobject thiz, jobjectArray jargs) {
     int argc = (*env)->GetArrayLength(env, jargs);
     char **argv = calloc(argc, sizeof(char *));
     if (!argv) return -100;
@@ -243,7 +243,7 @@ Delete `CPP/placeholder.c` and its `add_library(placeholder ...)` line.
 
 `SRC/render/GhostscriptNative.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 object GhostscriptNative {
     init {
@@ -257,7 +257,7 @@ object GhostscriptNative {
 
 `SRC/render/GhostscriptRenderer.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.File
 import java.io.IOException
@@ -481,7 +481,7 @@ static void *feed_raster(void *arg) {
  * NOT thread-safe (globals + hpcups statics): callers must serialize.
  */
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encode(
     JNIEnv *env, jobject thiz,
     jbyteArray jrgb, jint width, jint height, jint dpi,
     jstring jppdPath, jstring joutPath) {
@@ -504,7 +504,7 @@ Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
         pthread_create(&writer, NULL, feed_raster, &feed);
 
         char *argv[] = { (char *)"hpcups", (char *)"1", (char *)"android",
-                         (char *)"printserver", (char *)"1", (char *)"", NULL };
+                         (char *)"airspool", (char *)"1", (char *)"", NULL };
         result = hpcups_main(6, argv);
 
         pthread_join(writer, NULL);
@@ -543,7 +543,7 @@ target_link_libraries(hpcupsjni log z)
 
 `SRC/render/HpcupsNative.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 object HpcupsNative {
     init { System.loadLibrary("hpcupsjni") }
@@ -582,7 +582,7 @@ git add -A && git commit -m "feat: hpcups + CUPS raster compiled into JNI encode
 On the Ubuntu box that already prints to this printer:
 ```bash
 ls /etc/cups/ppd/            # find the DeskJet 2300 entry, e.g. HP_DeskJet_2300.ppd
-scp /etc/cups/ppd/<name>.ppd <mac>:PrintServer/app/src/main/assets/ppd/hp_deskjet_2300_series.ppd
+scp /etc/cups/ppd/<name>.ppd <mac>:AirSpool/app/src/main/assets/ppd/hp_deskjet_2300_series.ppd
 ```
 Verify the copy: file starts with `*PPD-Adobe:` and `grep '\*hpPrinterLanguage' <file>` shows `pcl3gui`.
 
@@ -590,7 +590,7 @@ Verify the copy: file starts with `*PPD-Adobe:` and `grep '\*hpPrinterLanguage' 
 
 `SRC/render/PpdAsset.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import android.content.Context
 import java.io.File
@@ -631,7 +631,7 @@ Everything needed for one real end-to-end proof of the riskiest part of this pla
 **Files:**
 - Modify: `app/build.gradle.kts` (androidTest deps + instrumentation runner — Task 12 reuses this, does not repeat it)
 - Create: `app/src/androidTest/assets/smoke.pdf` (any small one-page PDF, e.g. print-to-PDF a page of text on the Mac)
-- Create: `app/src/androidTest/java/dev/jaspreet/printserver/NativePipelineFixtureTest.kt`
+- Create: `app/src/androidTest/java/dev/jaspreet/airspool/NativePipelineFixtureTest.kt`
 
 - [ ] **Step 1: Add androidTest scaffolding**
 
@@ -644,16 +644,16 @@ And inside `defaultConfig`: `testInstrumentationRunner = "androidx.test.runner.A
 
 - [ ] **Step 2: Write the fixture test, preserving artifacts on failure**
 
-`app/src/androidTest/java/dev/jaspreet/printserver/NativePipelineFixtureTest.kt`:
+`app/src/androidTest/java/dev/jaspreet/airspool/NativePipelineFixtureTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver
+package dev.jaspreet.airspool
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.jaspreet.printserver.render.GhostscriptRenderer
-import dev.jaspreet.printserver.render.HpcupsNative
-import dev.jaspreet.printserver.render.PpdAsset
-import dev.jaspreet.printserver.render.PpmImage
+import dev.jaspreet.airspool.render.GhostscriptRenderer
+import dev.jaspreet.airspool.render.HpcupsNative
+import dev.jaspreet.airspool.render.PpdAsset
+import dev.jaspreet.airspool.render.PpmImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -705,8 +705,8 @@ class NativePipelineFixtureTest {
 
 - [ ] **Step 3: Run it on a real arm64 phone**
 
-Run: `./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.printserver.NativePipelineFixtureTest"`
-Expected: PASSES. This is the point where hpcups patch/build problems (Task 4) or PPD/colorspace mismatches (Task 5) actually surface — debug here, not three tasks later. On failure, `adb pull /data/data/dev.jaspreet.printserver/cache/fixture-failure ./fixture-failure` retrieves the intermediate PDF/PPM/PCL for inspection.
+Run: `./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.airspool.NativePipelineFixtureTest"`
+Expected: PASSES. This is the point where hpcups patch/build problems (Task 4) or PPD/colorspace mismatches (Task 5) actually surface — debug here, not three tasks later. On failure, `adb pull /data/data/dev.jaspreet.airspool/cache/fixture-failure ./fixture-failure` retrieves the intermediate PDF/PPM/PCL for inspection.
 
 - [ ] **Step 4: Commit**
 
@@ -726,7 +726,7 @@ git add -A && git commit -m "test: early native pipeline fixture proof (gs -> pp
 
 `TST/render/PpmImageTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -776,14 +776,14 @@ class PpmImageTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.render.PpmImageTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.render.PpmImageTest"`
 Expected: compilation FAILURE — `PpmImage` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/render/PpmImage.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.IOException
 import java.io.InputStream
@@ -836,7 +836,7 @@ class PpmImage(val width: Int, val height: Int, val rgb: ByteArray) {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.render.PpmImageTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.render.PpmImageTest"`
 Expected: 5 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -860,7 +860,7 @@ The interface + fake are what all later JVM tests use; `NativeRenderingPipeline`
 
 `SRC/render/RenderingPipeline.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.File
 
@@ -873,7 +873,7 @@ interface RenderingPipeline {
 
 `TST/render/FakeRenderingPipeline.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.File
 import java.io.IOException
@@ -896,7 +896,7 @@ class FakeRenderingPipeline(
 
 `SRC/render/NativeRenderingPipeline.kt`:
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.File
 import java.io.IOException
@@ -976,10 +976,10 @@ git add -A && git commit -m "feat: rendering pipeline interface with native gs+h
 
 `TST/jobs/JobQueueTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
-import dev.jaspreet.printserver.render.FakeRenderingPipeline
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.render.FakeRenderingPipeline
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1038,7 +1038,7 @@ class JobQueueTest {
     fun `cancel while pending prevents processing`() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val blockingPipeline = object : dev.jaspreet.printserver.render.RenderingPipeline {
+        val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(pdf: File, output: File) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -1066,14 +1066,14 @@ class JobQueueTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: compilation FAILURE — `JobQueue`, `JobState` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/jobs/PrintJob.kt`:
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 import java.io.File
 
@@ -1091,10 +1091,10 @@ class PrintJob(
 
 `SRC/jobs/JobQueue.kt`:
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
-import dev.jaspreet.printserver.render.RenderingPipeline
-import dev.jaspreet.printserver.usb.UsbTransport
+import dev.jaspreet.airspool.render.RenderingPipeline
+import dev.jaspreet.airspool.usb.UsbTransport
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
@@ -1201,7 +1201,7 @@ class JobQueue(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: 4 tests PASS.
 
 - [ ] **Step 5: Add a stale-spool cleanup helper**
@@ -1233,7 +1233,7 @@ git add -A && git commit -m "feat: single-worker print job queue with cancel sem
 
 `TST/ipp/PrinterCapabilitiesTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Types
@@ -1275,14 +1275,14 @@ class PrinterCapabilitiesTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.PrinterCapabilitiesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.PrinterCapabilitiesTest"`
 Expected: compilation FAILURE — `PrinterCapabilities` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/ipp/PrinterCapabilities.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.AttributeGroup
 import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
@@ -1352,7 +1352,7 @@ class PrinterCapabilities(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.PrinterCapabilitiesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.PrinterCapabilitiesTest"`
 Expected: 3 tests PASS.
 (Same JIPP-version caveat as the Tier-1 plan: if accessor/type names differ on the installed JIPP, adjust the implementation, never the test intent.)
 
@@ -1376,7 +1376,7 @@ Tier 1 only *copies* chunked bodies verbatim; the local IPP server must *consume
 
 `TST/http/BodyReaderTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.http
+package dev.jaspreet.airspool.http
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -1433,14 +1433,14 @@ class BodyReaderTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.http.BodyReaderTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.http.BodyReaderTest"`
 Expected: compilation FAILURE — `BodyReader` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/http/BodyReader.kt`:
 ```kotlin
-package dev.jaspreet.printserver.http
+package dev.jaspreet.airspool.http
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -1509,7 +1509,7 @@ object BodyReader {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.http.BodyReaderTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.http.BodyReaderTest"`
 Expected: 5 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -1530,7 +1530,7 @@ git add -A && git commit -m "feat: chunk-decoding HTTP body reader for local IPP
 
 `TST/ipp/LocalIppServerTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
 import com.hp.jipp.encoding.IppInputStream
@@ -1540,9 +1540,9 @@ import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Operation
 import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
-import dev.jaspreet.printserver.jobs.JobQueue
-import dev.jaspreet.printserver.render.FakeRenderingPipeline
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.jobs.JobQueue
+import dev.jaspreet.airspool.render.FakeRenderingPipeline
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -1566,7 +1566,7 @@ class LocalIppServerTest {
         queue?.shutdown()
     }
 
-    private fun start(pipeline: dev.jaspreet.printserver.render.RenderingPipeline = FakeRenderingPipeline()): Int {
+    private fun start(pipeline: dev.jaspreet.airspool.render.RenderingPipeline = FakeRenderingPipeline()): Int {
         val q = JobQueue(pipeline, { FakePrinterTransport { ByteArray(0) } })
         queue = q
         val caps = PrinterCapabilities.deskJet2300(URI.create("ipp://127.0.0.1:0/ipp/print"))
@@ -1653,7 +1653,7 @@ class LocalIppServerTest {
         // If printJob() still hardcodes "processing" this test can't tell the
         // difference — the point is it must come from jobQueue.get(id) instead.
         val block = java.util.concurrent.CountDownLatch(1)
-        val neverCompletes = object : dev.jaspreet.printserver.render.RenderingPipeline {
+        val neverCompletes = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(pdf: File, output: File) { block.await() }
         }
         val port = start(neverCompletes)
@@ -1662,12 +1662,12 @@ class LocalIppServerTest {
         val actualState = queue!!.get(jobId)!!.state
         assertTrue(
             "job must not already be COMPLETED (pipeline is still blocked)",
-            actualState != dev.jaspreet.printserver.jobs.JobState.COMPLETED,
+            actualState != dev.jaspreet.airspool.jobs.JobState.COMPLETED,
         )
         val reportedState = resp[Tag.jobAttributes]!!.getValue(Types.jobState)
         assertEquals(
             "reported jobState must match the real queue state, not a hardcoded one",
-            if (actualState == dev.jaspreet.printserver.jobs.JobState.PENDING)
+            if (actualState == dev.jaspreet.airspool.jobs.JobState.PENDING)
                 com.hp.jipp.model.JobState.pending
             else
                 com.hp.jipp.model.JobState.processing,
@@ -1727,14 +1727,14 @@ class LocalIppServerTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.LocalIppServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.LocalIppServerTest"`
 Expected: compilation FAILURE — `LocalIppServer` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/ipp/LocalIppServer.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.AttributeGroup
 import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
@@ -1746,11 +1746,11 @@ import com.hp.jipp.model.JobState as IppJobState
 import com.hp.jipp.model.Operation
 import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
-import dev.jaspreet.printserver.http.BodyReader
-import dev.jaspreet.printserver.http.BodyTooLargeException
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.jobs.JobQueue
-import dev.jaspreet.printserver.jobs.JobState
+import dev.jaspreet.airspool.http.BodyReader
+import dev.jaspreet.airspool.http.BodyTooLargeException
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.jobs.JobQueue
+import dev.jaspreet.airspool.jobs.JobState
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
@@ -1943,7 +1943,7 @@ Notes on the JIPP calls above (same version caveat as elsewhere in both plans): 
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.LocalIppServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.LocalIppServerTest"`
 Expected: 7 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -1959,7 +1959,7 @@ git add -A && git commit -m "feat: synthetic local IPP server for host-based pri
 **Files:**
 - Modify: `SRC/service/ServerService.kt` (replace `startLegacyPipeline`)
 - Modify: `app/src/main/res/values/strings.xml`
-- Create: `app/src/androidTest/java/dev/jaspreet/printserver/LegacyPipelineWiringSmokeTest.kt`
+- Create: `app/src/androidTest/java/dev/jaspreet/airspool/LegacyPipelineWiringSmokeTest.kt`
 - Create: `app/src/androidTest/assets/smoke.pdf` (if not already added by Task 5.5)
 
 (No `app/build.gradle.kts` androidTest changes here — Task 5.5 already added the scaffolding this task reuses.)
@@ -2012,14 +2012,14 @@ Add fields `private var jobQueue: JobQueue? = null` and `private var localIppSer
 
 androidTest scaffolding (`androidx.test` deps, instrumentation runner) already exists from Task 5.5 — no gradle changes needed here. Task 5.5 already proved the raw gs→ppm→hpcups chain works; this test instead exercises `NativeRenderingPipeline` exactly the way `ServerService` wires it (same `cacheDir` as workDir, same `PpdAsset.extract`), catching any regression the Task 12 Step 1 wiring change might introduce, with the same failure-artifact capture pattern as Task 5.5.
 
-`app/src/androidTest/java/dev/jaspreet/printserver/LegacyPipelineWiringSmokeTest.kt`:
+`app/src/androidTest/java/dev/jaspreet/airspool/LegacyPipelineWiringSmokeTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver
+package dev.jaspreet.airspool
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.jaspreet.printserver.render.NativeRenderingPipeline
-import dev.jaspreet.printserver.render.PpdAsset
+import dev.jaspreet.airspool.render.NativeRenderingPipeline
+import dev.jaspreet.airspool.render.PpdAsset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -2064,7 +2064,7 @@ Expected: BUILD SUCCESSFUL, all tests PASS.
 
 - [ ] **Step 4: Run the smoke test on a real phone** (arm64 device attached via adb)
 
-Run: `./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.printserver.LegacyPipelineWiringSmokeTest"`
+Run: `./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.airspool.LegacyPipelineWiringSmokeTest"`
 Expected: PASSES — Task 5.5 already retired most native-toolchain risk, so this should be uneventful; if it fails, something in the Step 1 wiring change (paths, PPD extraction timing) regressed rather than the native chain itself. Debug via `adb logcat -s hpcupsjni gsjni`, or pull `wiring-smoke-failure/` via `adb pull`.
 
 - [ ] **Step 5: Commit**

@@ -74,7 +74,7 @@ Hardware:
   - `ff/cc/0` interface 0 for LEDM scan.
   - `7/1/2` interface 1 for legacy print.
   - two `ff/4/1` interfaces that should not be used for scan data.
-- Confirmed macOS Image Capture discovers `PrintServer Bridge`.
+- Confirmed macOS Image Capture discovers `AirSpool Bridge`.
 - Confirmed Image Capture can create saved JPEG output.
 - Confirmed duplicate-save loop stopped after one-shot `NextDocument`.
 - Confirmed neutral `1000/1000` brightness/contrast produces a much brighter 300 dpi scan.
@@ -95,9 +95,9 @@ Hardware:
 
 ## Files touched by the fix
 
-- `app/src/main/java/dev/jaspreet/printserver/scan/`
-- `app/src/main/java/dev/jaspreet/printserver/escl/LocalEsclServer.kt`
-- `app/src/main/java/dev/jaspreet/printserver/usb/`
-- `app/src/main/java/dev/jaspreet/printserver/service/`
-- `app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`
+- `app/src/main/java/dev/jaspreet/airspool/scan/`
+- `app/src/main/java/dev/jaspreet/airspool/escl/LocalEsclServer.kt`
+- `app/src/main/java/dev/jaspreet/airspool/usb/`
+- `app/src/main/java/dev/jaspreet/airspool/service/`
+- `app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`
 - Matching JVM tests under `app/src/test/`.

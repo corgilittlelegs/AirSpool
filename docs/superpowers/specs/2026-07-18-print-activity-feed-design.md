@@ -14,7 +14,7 @@ Surface, in the existing main-screen UI, a feed of print jobs sent to the app wh
 
 ## Data model
 
-New file `app/src/main/java/dev/jaspreet/printserver/activity/ActivityLog.kt`:
+New file `app/src/main/java/dev/jaspreet/airspool/activity/ActivityLog.kt`:
 
 ```kotlin
 enum class ActivityStatus { PRINTING, PRINTED, FAILED }
@@ -87,7 +87,7 @@ If `Content-Length` is absent (chunked transfer) size is left `null`; the UI sho
 
 ## UI
 
-New composable `ActivityCard` in `ui/PrintServerApp.kt`, placed in the "ACTIVE SHARING STATE VIEW" branch, immediately after the "Connection Specifications" card and before the "Stop Sharing" button. Same visual language as other cards: `PureWhite` background, `RoundedCornerShape(16.dp)`, `CardDefaults.cardElevation(2.dp)`.
+New composable `ActivityCard` in `ui/AirSpoolApp.kt`, placed in the "ACTIVE SHARING STATE VIEW" branch, immediately after the "Connection Specifications" card and before the "Stop Sharing" button. Same visual language as other cards: `PureWhite` background, `RoundedCornerShape(16.dp)`, `CardDefaults.cardElevation(2.dp)`.
 
 - Header: "Recent Activity" label, same style as "Connection Specifications" header.
 - Body: `LazyColumn` with `Modifier.heightIn(max = 320.dp)` — bounded viewport, session-unlimited backing list (scrolls internally; the card itself doesn't grow past 320dp regardless of entry count).
@@ -99,7 +99,7 @@ New composable `ActivityCard` in `ui/PrintServerApp.kt`, placed in the "ACTIVE S
 - Expanded detail (only when `expandedId == entry.id`): inline block below the row, `OffWhite` background, `RoundedCornerShape(8.dp)`, showing whichever of client address / size / duration / format / failure reason are non-null for that entry (Tier 1 entries lack `name` detail beyond the generic label, and have no duration breakdown beyond total wall time).
 - Empty state (when `entries.isEmpty()`): centered print icon (reuse `Icons.Default.Print`, `MediumGray`, 50% alpha) + "No print jobs yet this session." in `MediumGray`.
 
-`MainActivity` collects `ActivityLog.entries.collectAsStateWithLifecycle()` alongside the existing `ServerState.status` collection, passes the list into `PrintServerApp` as a new parameter, which forwards it to `ActivityCard`.
+`MainActivity` collects `ActivityLog.entries.collectAsStateWithLifecycle()` alongside the existing `ServerState.status` collection, passes the list into `AirSpoolApp` as a new parameter, which forwards it to `ActivityCard`.
 
 ## Testing
 

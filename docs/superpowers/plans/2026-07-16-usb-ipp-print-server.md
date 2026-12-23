@@ -12,7 +12,7 @@
 
 **Build prerequisite:** Android SDK installed with `local.properties` pointing at it (`sdk.dir=...`) or `ANDROID_HOME` set. All test commands run on the JVM — no emulator or device required until Task 14.
 
-**Package:** `dev.jaspreet.printserver` (rename before Play Store if desired). Source root abbreviated below as `SRC = app/src/main/java/dev/jaspreet/printserver`, tests as `TST = app/src/test/java/dev/jaspreet/printserver`.
+**Package:** `dev.jaspreet.airspool` (rename before Play Store if desired). Source root abbreviated below as `SRC = app/src/main/java/dev/jaspreet/airspool`, tests as `TST = app/src/test/java/dev/jaspreet/airspool`.
 
 ---
 
@@ -46,7 +46,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PrintServer"
+rootProject.name = "AirSpool"
 include(":app")
 ```
 
@@ -72,11 +72,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.jaspreet.printserver"
+    namespace = "dev.jaspreet.airspool"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.jaspreet.printserver"
+        applicationId = "dev.jaspreet.airspool"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -142,7 +142,7 @@ local.properties
 
 `SRC/MainActivity.kt`:
 ```kotlin
-package dev.jaspreet.printserver
+package dev.jaspreet.airspool
 
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity() {
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PrintServer</string>
+    <string name="app_name">AirSpool</string>
     <string name="status_idle">Idle — plug in a USB printer</string>
 </resources>
 ```
@@ -186,7 +186,7 @@ class MainActivity : AppCompatActivity() {
 
 Run:
 ```bash
-cd /Users/jaspreet/Documents/Personal/PrintServer
+cd /Users/jaspreet/Documents/Personal/AirSpool
 gradle wrapper --gradle-version 8.9   # or copy a wrapper from another project
 ./gradlew :app:assembleDebug
 ```
@@ -214,7 +214,7 @@ The seam that makes everything testable. All protocol code talks to `UsbTranspor
 
 `TST/usb/UsbTransportStreamsTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -249,7 +249,7 @@ class UsbTransportStreamsTest {
 
 `TST/usb/FakePrinterTransport.kt` (test utility, not a test):
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -297,14 +297,14 @@ class FakePrinterTransport(private val respond: (ByteArray) -> ByteArray) : UsbT
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.*"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.*"`
 Expected: compilation FAILURE — `UsbTransport`, `UsbTransportInputStream` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/usb/UsbTransport.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 /**
  * One printer byte channel: for IPP-USB, a claimed USB interface pair
@@ -323,7 +323,7 @@ interface UsbTransport {
 
 `SRC/usb/UsbTransportStreams.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import java.io.InputStream
 import java.io.OutputStream
@@ -363,7 +363,7 @@ class UsbTransportOutputStream(private val transport: UsbTransport) : OutputStre
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.*"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.*"`
 Expected: 2 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -384,7 +384,7 @@ git add -A && git commit -m "feat: UsbTransport abstraction with stream adapters
 
 `TST/http/HttpHeadTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.http
+package dev.jaspreet.airspool.http
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -428,14 +428,14 @@ class HttpHeadTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.http.HttpHeadTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.http.HttpHeadTest"`
 Expected: compilation FAILURE — `HttpHead` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/http/HttpHead.kt`:
 ```kotlin
-package dev.jaspreet.printserver.http
+package dev.jaspreet.airspool.http
 
 import java.io.IOException
 import java.io.InputStream
@@ -489,7 +489,7 @@ class HttpHead(val startLine: String, headers: List<Pair<String, String>>) {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.http.HttpHeadTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.http.HttpHeadTest"`
 Expected: 4 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -512,7 +512,7 @@ Framing awareness is what lets the relay know when a transaction is over so the 
 
 `TST/http/BodyCopierTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.http
+package dev.jaspreet.airspool.http
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -558,14 +558,14 @@ class BodyCopierTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.http.BodyCopierTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.http.BodyCopierTest"`
 Expected: compilation FAILURE — `BodyCopier` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/http/BodyCopier.kt`:
 ```kotlin
-package dev.jaspreet.printserver.http
+package dev.jaspreet.airspool.http
 
 import java.io.IOException
 import java.io.InputStream
@@ -631,7 +631,7 @@ object BodyCopier {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.http.BodyCopierTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.http.BodyCopierTest"`
 Expected: 3 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -652,9 +652,9 @@ git add -A && git commit -m "feat: framing-aware HTTP body copier"
 
 `TST/relay/ChannelPoolTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -698,16 +698,16 @@ class ChannelPoolTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.ChannelPoolTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.ChannelPoolTest"`
 Expected: compilation FAILURE — `ChannelPool` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/relay/ChannelPool.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.usb.UsbTransport
+import dev.jaspreet.airspool.usb.UsbTransport
 import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -754,7 +754,7 @@ class ChannelPool(transports: List<UsbTransport>) {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.ChannelPoolTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.ChannelPoolTest"`
 Expected: 3 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -775,10 +775,10 @@ git add -A && git commit -m "feat: IPP-USB channel pool with discard semantics"
 
 `TST/relay/HttpRelayTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -811,20 +811,20 @@ class HttpRelayTest {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.HttpRelayTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.HttpRelayTest"`
 Expected: compilation FAILURE — `HttpRelay` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/relay/HttpRelay.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.http.BodyCopier
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.usb.UsbTransport
-import dev.jaspreet.printserver.usb.UsbTransportInputStream
-import dev.jaspreet.printserver.usb.UsbTransportOutputStream
+import dev.jaspreet.airspool.http.BodyCopier
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.usb.UsbTransport
+import dev.jaspreet.airspool.usb.UsbTransportInputStream
+import dev.jaspreet.airspool.usb.UsbTransportOutputStream
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -855,7 +855,7 @@ object HttpRelay {
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.HttpRelayTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.HttpRelayTest"`
 Expected: 1 test PASS.
 
 - [ ] **Step 5: Commit**
@@ -877,9 +877,9 @@ git add -A && git commit -m "feat: single-transaction HTTP relay with Host rewri
 
 `TST/relay/IppRelayServerTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -937,14 +937,14 @@ class IppRelayServerTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.IppRelayServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.IppRelayServerTest"`
 Expected: compilation FAILURE — `IppRelayServer`, `ActivityMonitor` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/relay/ActivityMonitor.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
 /** Job-activity hooks; the service maps these to a reference-counted wakelock. */
 interface ActivityMonitor {
@@ -962,9 +962,9 @@ interface ActivityMonitor {
 
 `SRC/relay/IppRelayServer.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.http.HttpHead
+import dev.jaspreet.airspool.http.HttpHead
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -1034,7 +1034,7 @@ class IppRelayServer(
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.IppRelayServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.IppRelayServerTest"`
 Expected: 2 tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -1058,7 +1058,7 @@ git add -A && git commit -m "feat: IPP relay server with keep-alive and channel 
 
 `TST/ipp/PrinterQueryTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
 import com.hp.jipp.encoding.IppOutputStream
@@ -1066,8 +1066,8 @@ import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
-import dev.jaspreet.printserver.relay.ChannelPool
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.relay.ChannelPool
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1117,7 +1117,7 @@ class PrinterQueryTest {
 
 `TST/ipp/TxtRecordsTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1158,14 +1158,14 @@ class TxtRecordsTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.*"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.*"`
 Expected: compilation FAILURE — `PrinterInfo`, `PrinterQuery`, `TxtRecords` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/ipp/PrinterInfo.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 data class PrinterInfo(
     val makeAndModel: String,
@@ -1178,7 +1178,7 @@ data class PrinterInfo(
 
 `SRC/ipp/PrinterQuery.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.AttributeGroup.Companion.groupOf
 import com.hp.jipp.encoding.IppInputStream
@@ -1187,10 +1187,10 @@ import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Operation
 import com.hp.jipp.model.Types
-import dev.jaspreet.printserver.http.BodyCopier
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.relay.ChannelPool
-import dev.jaspreet.printserver.usb.UsbTransportInputStream
+import dev.jaspreet.airspool.http.BodyCopier
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.relay.ChannelPool
+import dev.jaspreet.airspool.usb.UsbTransportInputStream
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -1262,7 +1262,7 @@ object PrinterQuery {
 
 `SRC/ipp/TxtRecords.kt`:
 ```kotlin
-package dev.jaspreet.printserver.ipp
+package dev.jaspreet.airspool.ipp
 
 /** DNS-SD TXT records for the _ipp._tcp advertisement (IPP Everywhere + AirPrint keys). */
 object TxtRecords {
@@ -1281,7 +1281,7 @@ object TxtRecords {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.*"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.*"`
 Expected: 3 tests PASS.
 
 Note: JIPP's exact accessor names (`getValue`/`getValues`/`get`/`strings`) vary slightly between 0.6.x and 0.7.x. If compilation fails here, check the installed version's `AttributeGroup` API (https://github.com/HPInc/jipp) and adjust `parse()` only — the tests define the required behavior and must not be weakened.
@@ -1310,7 +1310,7 @@ Android-API-dependent code; no JVM unit tests. Verified by compilation now, hard
 
 `TST/usb/IppUsbTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -1336,14 +1336,14 @@ class IppUsbTest {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.IppUsbTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.IppUsbTest"`
 Expected: compilation FAILURE — `IppUsb` not defined.
 
 - [ ] **Step 3: Write IppUsb helper**
 
 `SRC/usb/IppUsb.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 object IppUsb {
     const val CLASS_PRINTER = 7
@@ -1360,14 +1360,14 @@ object IppUsb {
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.IppUsbTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.IppUsbTest"`
 Expected: 2 tests PASS.
 
 - [ ] **Step 5: Write the Android USB transport and manager**
 
 `SRC/usb/AndroidUsbTransport.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
@@ -1412,7 +1412,7 @@ class AndroidUsbTransport(
 
 `SRC/usb/UsbPrinterManager.kt`:
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import android.app.PendingIntent
 import android.content.Context
@@ -1475,7 +1475,7 @@ class UsbPrinterManager(private val context: Context) {
         (0 until interfaceCount).map { getInterface(it) }
 
     companion object {
-        const val ACTION_USB_PERMISSION = "dev.jaspreet.printserver.USB_PERMISSION"
+        const val ACTION_USB_PERMISSION = "dev.jaspreet.airspool.USB_PERMISSION"
     }
 }
 ```
@@ -1527,7 +1527,7 @@ No JVM test (NsdManager is Android-only); verified by build + Task 14 `dns-sd` c
 
 `SRC/discovery/DiscoveryAdvertiser.kt`:
 ```kotlin
-package dev.jaspreet.printserver.discovery
+package dev.jaspreet.airspool.discovery
 
 interface DiscoveryAdvertiser {
     fun advertiseIpp(name: String, port: Int, txt: Map<String, String>)
@@ -1539,7 +1539,7 @@ interface DiscoveryAdvertiser {
 
 `SRC/discovery/NsdAdvertiser.kt`:
 ```kotlin
-package dev.jaspreet.printserver.discovery
+package dev.jaspreet.airspool.discovery
 
 import android.content.Context
 import android.net.nsd.NsdManager
@@ -1612,9 +1612,9 @@ git add -A && git commit -m "feat: mDNS advertiser behind swappable discovery in
 
 `TST/relay/Raw9100RelayTest.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -1647,16 +1647,16 @@ class Raw9100RelayTest {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.Raw9100RelayTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.Raw9100RelayTest"`
 Expected: compilation FAILURE — `Raw9100Relay` not defined.
 
 - [ ] **Step 3: Write the implementation**
 
 `SRC/relay/Raw9100Relay.kt`:
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
-import dev.jaspreet.printserver.usb.UsbTransport
+import dev.jaspreet.airspool.usb.UsbTransport
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -1713,7 +1713,7 @@ class Raw9100Relay(
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.Raw9100RelayTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.Raw9100RelayTest"`
 Expected: 1 test PASS.
 
 - [ ] **Step 5: Commit**
@@ -1738,7 +1738,7 @@ No JVM test — this is lifecycle glue over components already tested above. Ver
 
 `SRC/service/ServerState.kt`:
 ```kotlin
-package dev.jaspreet.printserver.service
+package dev.jaspreet.airspool.service
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1762,7 +1762,7 @@ object ServerState {
 
 `SRC/service/WifiAddress.kt`:
 ```kotlin
-package dev.jaspreet.printserver.service
+package dev.jaspreet.airspool.service
 
 import android.content.Context
 import android.net.ConnectivityManager
@@ -1789,7 +1789,7 @@ object WifiAddress {
 
 `SRC/service/ServerService.kt`:
 ```kotlin
-package dev.jaspreet.printserver.service
+package dev.jaspreet.airspool.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -1805,18 +1805,18 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import dev.jaspreet.printserver.MainActivity
-import dev.jaspreet.printserver.R
-import dev.jaspreet.printserver.discovery.DiscoveryAdvertiser
-import dev.jaspreet.printserver.discovery.NsdAdvertiser
-import dev.jaspreet.printserver.ipp.PrinterQuery
-import dev.jaspreet.printserver.ipp.TxtRecords
-import dev.jaspreet.printserver.relay.ActivityMonitor
-import dev.jaspreet.printserver.relay.ChannelPool
-import dev.jaspreet.printserver.relay.IppRelayServer
-import dev.jaspreet.printserver.relay.Raw9100Relay
-import dev.jaspreet.printserver.usb.UsbPrinterManager
-import dev.jaspreet.printserver.usb.UsbTransport
+import dev.jaspreet.airspool.MainActivity
+import dev.jaspreet.airspool.R
+import dev.jaspreet.airspool.discovery.DiscoveryAdvertiser
+import dev.jaspreet.airspool.discovery.NsdAdvertiser
+import dev.jaspreet.airspool.ipp.PrinterQuery
+import dev.jaspreet.airspool.ipp.TxtRecords
+import dev.jaspreet.airspool.relay.ActivityMonitor
+import dev.jaspreet.airspool.relay.ChannelPool
+import dev.jaspreet.airspool.relay.IppRelayServer
+import dev.jaspreet.airspool.relay.Raw9100Relay
+import dev.jaspreet.airspool.usb.UsbPrinterManager
+import dev.jaspreet.airspool.usb.UsbTransport
 import kotlin.concurrent.thread
 
 class ServerService : Service() {
@@ -1841,7 +1841,7 @@ class ServerService : Service() {
     override fun onCreate() {
         super.onCreate()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "printserver:jobs")
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airspool:jobs")
             .apply { setReferenceCounted(true) }
         registerReceiver(detachReceiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED))
     }
@@ -1970,7 +1970,7 @@ class ServerService : Service() {
 
     companion object {
         private const val TAG = "ServerService"
-        private const val CHANNEL_ID = "printserver"
+        private const val CHANNEL_ID = "airspool"
         private const val NOTIFICATION_ID = 1
         const val IPP_PORT = 8631
         const val RAW_PORT = 9100
@@ -2072,7 +2072,7 @@ git add -A && git commit -m "feat: foreground service wiring pipeline, wakelock,
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PrintServer</string>
+    <string name="app_name">AirSpool</string>
     <string name="status_idle">Idle — plug in a USB printer</string>
     <string name="start_server">Start server</string>
     <string name="stop_server">Stop server</string>
@@ -2085,7 +2085,7 @@ git add -A && git commit -m "feat: foreground service wiring pipeline, wakelock,
 
 `SRC/MainActivity.kt` (replace file):
 ```kotlin
-package dev.jaspreet.printserver
+package dev.jaspreet.airspool
 
 import android.content.Intent
 import android.net.Uri
@@ -2096,8 +2096,8 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import dev.jaspreet.printserver.service.ServerService
-import dev.jaspreet.printserver.service.ServerState
+import dev.jaspreet.airspool.service.ServerService
+import dev.jaspreet.airspool.service.ServerState
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {

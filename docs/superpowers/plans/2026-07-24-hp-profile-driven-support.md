@@ -40,9 +40,9 @@
 ### Task 2: Add explicit unsupported-device state
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerState.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerState.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`
 - Add/modify tests where existing service state is unit-testable
 
 - [ ] Add fields for `supportLevel`, `supportReason`, `selectedProfileId`, and `verifiedHardware`.
@@ -57,8 +57,8 @@
 ### Task 3: Define `HpPrinterProfile`
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/profile/HpPrinterProfile.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/profile/HpPrinterProfileTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/profile/HpPrinterProfile.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/profile/HpPrinterProfileTest.kt`
 
 - [ ] Define profile fields:
   - `id`
@@ -77,8 +77,8 @@
 ### Task 4: Implement `HpPrinterProfileRegistry`
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/profile/HpPrinterProfileRegistry.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/profile/HpPrinterProfileRegistryTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/profile/HpPrinterProfileRegistry.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/profile/HpPrinterProfileRegistryTest.kt`
 
 - [ ] Start with a checked-in static registry containing the verified DeskJet 2300 profile.
 - [ ] Add explicit unsupported/plugin-required example profiles as tests, even before importing full HPLIP data.
@@ -88,9 +88,9 @@
 ### Task 5: Wire profile selection into startup
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/render/PpdAsset.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ipp/PrinterCapabilities.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/render/PpdAsset.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ipp/PrinterCapabilities.kt`
 - Add tests around pure profile/capability generation
 
 - [ ] Read Device ID before deciding Tier 2 profile.
@@ -147,8 +147,8 @@
 ### Task 9: Make `NativeRenderingPipeline` profile-aware
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/render/NativeRenderingPipeline.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/render/HpcupsNative.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/render/NativeRenderingPipeline.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/render/HpcupsNative.kt`
 - Modify: related tests/fakes
 
 - [ ] Pass the selected profile into the rendering pipeline.
@@ -159,8 +159,8 @@
 ### Task 10: Validate IPP document formats early
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ipp/LocalIppServer.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/ipp/LocalIppServerTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ipp/LocalIppServer.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/ipp/LocalIppServerTest.kt`
 
 - [ ] In `Validate-Job`, reject unsupported `document-format`.
 - [ ] In `Print-Job`, reject unsupported formats before spooling.
@@ -170,7 +170,7 @@
 ### Task 11: Stream incoming print documents to spool
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/http/BodyReader.kt` or add `BodySpooler.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/http/BodyReader.kt` or add `BodySpooler.kt`
 - Modify: `LocalIppServer`
 - Add tests for chunked and content-length spooling
 
@@ -197,7 +197,7 @@
 ### Task 13: Add scan backend abstraction
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/ScanBackend.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/ScanBackend.kt`
 - Modify: `ServerService`
 - Modify: scan tests/fakes
 

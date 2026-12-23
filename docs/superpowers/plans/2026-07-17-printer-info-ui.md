@@ -15,13 +15,13 @@ Spec: `docs/superpowers/specs/2026-07-17-printer-info-ui-design.md`
 ### Task 1: `DeviceId` parser
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/usb/DeviceId.kt`
-- Test: `app/src/test/java/dev/jaspreet/printserver/usb/DeviceIdTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/usb/DeviceId.kt`
+- Test: `app/src/test/java/dev/jaspreet/airspool/usb/DeviceIdTest.kt`
 
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -83,13 +83,13 @@ class DeviceIdTest {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.DeviceIdTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.DeviceIdTest"`
 Expected: FAIL to compile — `DeviceId` and `DeviceIdInfo` don't exist yet.
 
 - [ ] **Step 3: Write the implementation**
 
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 data class DeviceIdInfo(
     val manufacturer: String? = null,
@@ -125,13 +125,13 @@ object DeviceId {
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.DeviceIdTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.DeviceIdTest"`
 Expected: PASS (6 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/usb/DeviceId.kt app/src/test/java/dev/jaspreet/printserver/usb/DeviceIdTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/usb/DeviceId.kt app/src/test/java/dev/jaspreet/airspool/usb/DeviceIdTest.kt
 git commit -m "feat: parse IEEE 1284 device id strings"
 ```
 
@@ -140,14 +140,14 @@ git commit -m "feat: parse IEEE 1284 device id strings"
 ### Task 2: Extend `ServerStatus` with printer-info fields
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerState.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerState.kt`
 
 - [ ] **Step 1: Add the new fields**
 
 Replace the `ServerStatus` data class:
 
 ```kotlin
-package dev.jaspreet.printserver.service
+package dev.jaspreet.airspool.service
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -184,7 +184,7 @@ Expected: BUILD SUCCESSFUL (no callers reference the removed positional construc
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/service/ServerState.kt
+git add app/src/main/java/dev/jaspreet/airspool/service/ServerState.kt
 git commit -m "feat: add printer-info fields to ServerStatus"
 ```
 
@@ -193,13 +193,13 @@ git commit -m "feat: add printer-info fields to ServerStatus"
 ### Task 3: `UsbPrinterManager.readDeviceId()`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt`
 
 No JVM unit test for this step — it drives real `UsbDeviceConnection.controlTransfer`, which has no meaningful fake without an Android device. Verified via the hardware smoke checklist in Task 6.
 
 - [ ] **Step 1: Add `readDeviceId` to `UsbPrinterManager`**
 
-Add this method to the `UsbPrinterManager` class in `app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt` (after `hasPermission`, before `openIppTransports`):
+Add this method to the `UsbPrinterManager` class in `app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt` (after `hasPermission`, before `openIppTransports`):
 
 ```kotlin
     /**
@@ -243,7 +243,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt
+git add app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt
 git commit -m "feat: read IEEE 1284 device id via USB control transfer"
 ```
 
@@ -252,7 +252,7 @@ git commit -m "feat: read IEEE 1284 device id via USB control transfer"
 ### Task 4: Wire printer info into `ServerService`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt:99-200`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt:99-200`
 
 - [ ] **Step 1: Read and parse the device id in `startPipeline`, thread it through**
 
@@ -369,11 +369,11 @@ Update the two function signatures and their `update { }` calls:
     }
 ```
 
-Add the import near the top of the file, alongside the other `dev.jaspreet.printserver.usb` imports:
+Add the import near the top of the file, alongside the other `dev.jaspreet.airspool.usb` imports:
 
 ```kotlin
-import dev.jaspreet.printserver.usb.DeviceId
-import dev.jaspreet.printserver.usb.DeviceIdInfo
+import dev.jaspreet.airspool.usb.DeviceId
+import dev.jaspreet.airspool.usb.DeviceIdInfo
 ```
 
 - [ ] **Step 2: Also clear the new fields when the pipeline stops**
@@ -388,7 +388,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt
+git add app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt
 git commit -m "feat: populate printer-info fields when serving starts"
 ```
 
@@ -398,7 +398,7 @@ git commit -m "feat: populate printer-info fields when serving starts"
 
 **Files:**
 - Modify: `app/src/main/res/layout/activity_main.xml`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/MainActivity.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/MainActivity.kt`
 - Modify: `app/src/main/res/values/strings.xml` (only if it doesn't already define the strings used below — check first)
 
 - [ ] **Step 1: Add TextViews for each new field**
@@ -534,7 +534,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/res/layout/activity_main.xml app/src/main/java/dev/jaspreet/printserver/MainActivity.kt
+git add app/src/main/res/layout/activity_main.xml app/src/main/java/dev/jaspreet/airspool/MainActivity.kt
 git commit -m "feat: show printer manufacturer/model/serial/tier/connect time in UI"
 ```
 

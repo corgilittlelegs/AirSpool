@@ -17,14 +17,14 @@ Spec: `docs/superpowers/specs/2026-07-18-tier2-print-options-design.md`
 ### Task 1: `PrintQuality` and `ColorMode` enums
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/jobs/PrintOptions.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/jobs/PrintOptions.kt`
 
 No test file — these are plain enums with no behavior; correctness is exercised through the tasks that consume them.
 
 - [ ] **Step 1: Create the file**
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 /** Maps to the bundled PPD's OutputMode: DRAFT→FastDraft(300dpi), NORMAL→Normal(600dpi),
  *  HIGH→Best(600dpi). The PPD's fourth mode, Photo(1200dpi), has no standard IPP
@@ -43,7 +43,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/PrintOptions.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/PrintOptions.kt
 git commit -m "feat: add PrintQuality and ColorMode enums"
 ```
 
@@ -52,14 +52,14 @@ git commit -m "feat: add PrintQuality and ColorMode enums"
 ### Task 2: `PrintJob` carries quality and color mode
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt`
 
 - [ ] **Step 1: Add the two constructor parameters**
 
 `PrintJob.kt` currently reads (if Task 1 of the queue-visibility-retry-cancel plan has already run, this file will also have `submittedAtMs`/`retryOf` — see the note below):
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 import java.io.File
 
@@ -80,7 +80,7 @@ class PrintJob(
 Replace with:
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 import java.io.File
 
@@ -110,7 +110,7 @@ Expected: BUILD SUCCESSFUL — this alone won't break anything since both new pa
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt
 git commit -m "feat: add quality and colorMode to PrintJob"
 ```
 
@@ -119,8 +119,8 @@ git commit -m "feat: add quality and colorMode to PrintJob"
 ### Task 3: Thread quality/colorMode through `JobQueue`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -156,7 +156,7 @@ Add to `JobQueueTest.kt`:
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: FAIL — `FakeRenderingPipeline` has no `qualities`/`colorModes` properties yet, and `submit()` has no `quality`/`colorMode` params (compile errors). This will keep failing to compile until Task 6 (Step 3) updates `FakeRenderingPipeline`; that's expected — come back and rerun this exact command after Task 6.
 
 - [ ] **Step 3: Update `submit()`, `reserve()`, and `process()`**
@@ -241,7 +241,7 @@ This requires Task 6 (the `RenderingPipeline` interface change) to be done first
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt
 git commit -m "feat: thread quality/colorMode through JobQueue.submit/reserve/process"
 ```
 
@@ -250,8 +250,8 @@ git commit -m "feat: thread quality/colorMode through JobQueue.submit/reserve/pr
 ### Task 4: Widen `PrinterCapabilities`' advertised print-quality
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ipp/PrinterCapabilities.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/ipp/PrinterCapabilitiesTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ipp/PrinterCapabilities.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/ipp/PrinterCapabilitiesTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -275,7 +275,7 @@ Add to `PrinterCapabilitiesTest.kt`:
 
 - [ ] **Step 2: Run to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.PrinterCapabilitiesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.PrinterCapabilitiesTest"`
 Expected: FAIL — currently `printQualitySupported` only advertises `[normal]`.
 
 - [ ] **Step 3: Widen `printQualitySupported`**
@@ -298,13 +298,13 @@ Replace with:
 
 - [ ] **Step 4: Run the test to confirm it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.PrinterCapabilitiesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.PrinterCapabilitiesTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/ipp/PrinterCapabilities.kt app/src/test/java/dev/jaspreet/printserver/ipp/PrinterCapabilitiesTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/ipp/PrinterCapabilities.kt app/src/test/java/dev/jaspreet/airspool/ipp/PrinterCapabilitiesTest.kt
 git commit -m "feat: advertise draft/normal/high print-quality support"
 ```
 
@@ -313,8 +313,8 @@ git commit -m "feat: advertise draft/normal/high print-quality support"
 ### Task 5: Parse and clamp print-quality / print-color-mode in `LocalIppServer`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ipp/LocalIppServer.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/ipp/LocalIppServerTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ipp/LocalIppServer.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/ipp/LocalIppServerTest.kt`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -336,8 +336,8 @@ Add to `LocalIppServerTest.kt`:
         val resp = ipp(port, request, "%PDF".toByteArray())
         val jobId = resp[Tag.jobAttributes]!!.getValue(Types.jobId)!!
         val job = queue!!.get(jobId)!!
-        assertEquals(dev.jaspreet.printserver.jobs.PrintQuality.HIGH, job.quality)
-        assertEquals(dev.jaspreet.printserver.jobs.ColorMode.MONOCHROME, job.colorMode)
+        assertEquals(dev.jaspreet.airspool.jobs.PrintQuality.HIGH, job.quality)
+        assertEquals(dev.jaspreet.airspool.jobs.ColorMode.MONOCHROME, job.colorMode)
     }
 
     @Test
@@ -346,8 +346,8 @@ Add to `LocalIppServerTest.kt`:
         val resp = ipp(port, IppPacket(Operation.printJob, 31, operationGroup()), "%PDF".toByteArray())
         val jobId = resp[Tag.jobAttributes]!!.getValue(Types.jobId)!!
         val job = queue!!.get(jobId)!!
-        assertEquals(dev.jaspreet.printserver.jobs.PrintQuality.NORMAL, job.quality)
-        assertEquals(dev.jaspreet.printserver.jobs.ColorMode.COLOR, job.colorMode) // deskJet2300 supports color
+        assertEquals(dev.jaspreet.airspool.jobs.PrintQuality.NORMAL, job.quality)
+        assertEquals(dev.jaspreet.airspool.jobs.ColorMode.COLOR, job.colorMode) // deskJet2300 supports color
     }
 
     @Test
@@ -360,7 +360,7 @@ Add to `LocalIppServerTest.kt`:
         )
         val resp = ipp(port, request, "%PDF".toByteArray())
         val jobId = resp[Tag.jobAttributes]!!.getValue(Types.jobId)!!
-        assertEquals(dev.jaspreet.printserver.jobs.ColorMode.COLOR, queue!!.get(jobId)!!.colorMode)
+        assertEquals(dev.jaspreet.airspool.jobs.ColorMode.COLOR, queue!!.get(jobId)!!.colorMode)
     }
 
     @Test
@@ -380,14 +380,14 @@ Add to `LocalIppServerTest.kt`:
         )
         val resp = ipp(port, request, "%PDF".toByteArray())
         val jobId = resp[Tag.jobAttributes]!!.getValue(Types.jobId)!!
-        assertEquals(dev.jaspreet.printserver.jobs.ColorMode.MONOCHROME, queue!!.get(jobId)!!.colorMode)
+        assertEquals(dev.jaspreet.airspool.jobs.ColorMode.MONOCHROME, queue!!.get(jobId)!!.colorMode)
     }
 ```
 
 Also update the `start()` helper to accept capabilities, so the monochrome-only test above can supply its own. `start()` currently reads:
 
 ```kotlin
-    private fun start(pipeline: dev.jaspreet.printserver.render.RenderingPipeline = FakeRenderingPipeline()): Int {
+    private fun start(pipeline: dev.jaspreet.airspool.render.RenderingPipeline = FakeRenderingPipeline()): Int {
         val q = JobQueue(pipeline, { FakePrinterTransport { ByteArray(0) } })
         queue = q
         val caps = PrinterCapabilities.deskJet2300(URI.create("ipp://127.0.0.1:0/ipp/print"))
@@ -402,7 +402,7 @@ Replace with:
 
 ```kotlin
     private fun start(
-        pipeline: dev.jaspreet.printserver.render.RenderingPipeline = FakeRenderingPipeline(),
+        pipeline: dev.jaspreet.airspool.render.RenderingPipeline = FakeRenderingPipeline(),
         capabilities: PrinterCapabilities = PrinterCapabilities.deskJet2300(URI.create("ipp://127.0.0.1:0/ipp/print")),
     ): Int {
         val q = JobQueue(pipeline, { FakePrinterTransport { ByteArray(0) } })
@@ -416,7 +416,7 @@ Replace with:
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.LocalIppServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.LocalIppServerTest"`
 Expected: FAIL — `PrintJob` has no `quality`/`colorMode` properties visible from this test with real values yet resolved (compiles once Task 2/3 land, but assertions fail: job.quality is always `NORMAL`/job.colorMode always `COLOR` since `printJob()` doesn't parse the request yet).
 
 - [ ] **Step 3: Add parsing/clamping helpers and wire them in**
@@ -424,23 +424,23 @@ Expected: FAIL — `PrintJob` has no `quality`/`colorMode` properties visible fr
 In `LocalIppServer.kt`, the import block currently ends with:
 
 ```kotlin
-import dev.jaspreet.printserver.http.BodyReader
-import dev.jaspreet.printserver.http.BodyTooLargeException
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.jobs.JobQueue
-import dev.jaspreet.printserver.jobs.JobState
+import dev.jaspreet.airspool.http.BodyReader
+import dev.jaspreet.airspool.http.BodyTooLargeException
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.jobs.JobQueue
+import dev.jaspreet.airspool.jobs.JobState
 ```
 
 Replace with:
 
 ```kotlin
-import dev.jaspreet.printserver.http.BodyReader
-import dev.jaspreet.printserver.http.BodyTooLargeException
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.jobs.ColorMode
-import dev.jaspreet.printserver.jobs.JobQueue
-import dev.jaspreet.printserver.jobs.JobState
-import dev.jaspreet.printserver.jobs.PrintQuality
+import dev.jaspreet.airspool.http.BodyReader
+import dev.jaspreet.airspool.http.BodyTooLargeException
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.jobs.ColorMode
+import dev.jaspreet.airspool.jobs.JobQueue
+import dev.jaspreet.airspool.jobs.JobState
+import dev.jaspreet.airspool.jobs.PrintQuality
 ```
 
 `printJob()` currently builds the job with:
@@ -503,13 +503,13 @@ Add these three private methods right after `documentFormat()` (which currently 
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.LocalIppServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.LocalIppServerTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/ipp/LocalIppServer.kt app/src/test/java/dev/jaspreet/printserver/ipp/LocalIppServerTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/ipp/LocalIppServer.kt app/src/test/java/dev/jaspreet/airspool/ipp/LocalIppServerTest.kt
 git commit -m "feat: parse and clamp print-quality/print-color-mode job-template attrs"
 ```
 
@@ -518,10 +518,10 @@ git commit -m "feat: parse and clamp print-quality/print-color-mode job-template
 ### Task 6: Widen the `RenderingPipeline` interface and every implementation
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/render/RenderingPipeline.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/render/FakeRenderingPipeline.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt` (existing inline overrides)
-- Modify: `app/src/test/java/dev/jaspreet/printserver/ipp/LocalIppServerTest.kt` (existing inline overrides)
+- Modify: `app/src/main/java/dev/jaspreet/airspool/render/RenderingPipeline.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/render/FakeRenderingPipeline.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt` (existing inline overrides)
+- Modify: `app/src/test/java/dev/jaspreet/airspool/ipp/LocalIppServerTest.kt` (existing inline overrides)
 
 This is a mechanical signature change: Kotlin requires every `override fun render(...)` to repeat the full parameter list, so every implementation of `RenderingPipeline` needs the two new parameters added (even where they're unused). `NativeRenderingPipeline`'s implementation is substantive and handled separately in Task 7.
 
@@ -530,7 +530,7 @@ This is a mechanical signature change: Kotlin requires every `override fun rende
 `RenderingPipeline.kt` currently reads:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.File
 
@@ -544,10 +544,10 @@ interface RenderingPipeline {
 Replace with:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
-import dev.jaspreet.printserver.jobs.ColorMode
-import dev.jaspreet.printserver.jobs.PrintQuality
+import dev.jaspreet.airspool.jobs.ColorMode
+import dev.jaspreet.airspool.jobs.PrintQuality
 import java.io.File
 
 /** Converts one spooled document (PDF or JPEG) into printer-ready bytes (PCL3-GUI for hpcups models). */
@@ -577,7 +577,7 @@ If this plan is being executed after the queue-visibility-retry-cancel plan, tha
 `FakeRenderingPipeline.kt` currently reads:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import java.io.File
 import java.io.IOException
@@ -601,10 +601,10 @@ class FakeRenderingPipeline(
 Replace with:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
-import dev.jaspreet.printserver.jobs.ColorMode
-import dev.jaspreet.printserver.jobs.PrintQuality
+import dev.jaspreet.airspool.jobs.ColorMode
+import dev.jaspreet.airspool.jobs.PrintQuality
 import java.io.File
 import java.io.IOException
 
@@ -651,7 +651,7 @@ to:
             ) {
 ```
 
-(The rest of each lambda body is unchanged. `JobQueueTest.kt` is in the `dev.jaspreet.printserver.jobs` package, same as the new enums — no import needed.)
+(The rest of each lambda body is unchanged. `JobQueueTest.kt` is in the `dev.jaspreet.airspool.jobs` package, same as the new enums — no import needed.)
 
 - [ ] **Step 5: Update the two inline overrides in `LocalIppServerTest.kt`**
 
@@ -666,24 +666,24 @@ to:
 ```kotlin
             override fun render(
                 document: File, output: File, format: String,
-                quality: dev.jaspreet.printserver.jobs.PrintQuality, colorMode: dev.jaspreet.printserver.jobs.ColorMode,
+                quality: dev.jaspreet.airspool.jobs.PrintQuality, colorMode: dev.jaspreet.airspool.jobs.ColorMode,
             ) {
 ```
 
-(`LocalIppServerTest.kt` is in the `dev.jaspreet.printserver.ipp` package, so the enum types need full qualification here rather than an import, matching how the file already fully-qualifies `dev.jaspreet.printserver.render.RenderingPipeline` in the same anonymous-object declarations.)
+(`LocalIppServerTest.kt` is in the `dev.jaspreet.airspool.ipp` package, so the enum types need full qualification here rather than an import, matching how the file already fully-qualifies `dev.jaspreet.airspool.render.RenderingPipeline` in the same anonymous-object declarations.)
 
 - [ ] **Step 6: Rerun the two blocked test commands from Task 3 and Task 5**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: PASS (all tests, including the two added in Task 3)
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.ipp.LocalIppServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.ipp.LocalIppServerTest"`
 Expected: still FAILS on `NativeRenderingPipeline.kt` not compiling — that's Task 7. If it fails only on `render.NativeRenderingPipeline.kt`, that confirms this task's changes are otherwise correct; continue to Task 7.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/render/RenderingPipeline.kt app/src/test/java/dev/jaspreet/printserver/render/FakeRenderingPipeline.kt app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt app/src/test/java/dev/jaspreet/printserver/ipp/LocalIppServerTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/render/RenderingPipeline.kt app/src/test/java/dev/jaspreet/airspool/render/FakeRenderingPipeline.kt app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt app/src/test/java/dev/jaspreet/airspool/ipp/LocalIppServerTest.kt
 git commit -m "feat: widen RenderingPipeline for quality/colorMode, update all test doubles"
 ```
 
@@ -692,7 +692,7 @@ git commit -m "feat: widen RenderingPipeline for quality/colorMode, update all t
 ### Task 7: `NativeRenderingPipeline` resolves quality/color into dpi and an options string
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/render/NativeRenderingPipeline.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/render/NativeRenderingPipeline.kt`
 
 No JVM unit test — `NativeRenderingPipeline` needs the real native `.so` (existing limitation, see `RenderingPipeline`'s test double being what's exercised on the JVM instead). Verified via the hardware smoke test in Task 9.
 
@@ -701,7 +701,7 @@ No JVM unit test — `NativeRenderingPipeline` needs the real native `.so` (exis
 `NativeRenderingPipeline.kt` currently reads:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import android.graphics.BitmapFactory
 import java.io.File
@@ -803,11 +803,11 @@ class NativeRenderingPipeline(
 Replace with:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 import android.graphics.BitmapFactory
-import dev.jaspreet.printserver.jobs.ColorMode
-import dev.jaspreet.printserver.jobs.PrintQuality
+import dev.jaspreet.airspool.jobs.ColorMode
+import dev.jaspreet.airspool.jobs.PrintQuality
 import java.io.File
 import java.io.IOException
 
@@ -928,7 +928,7 @@ Expected: FAIL — `HpcupsNative.encode`/`encodeRaster` don't accept a 7th/4th `
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/render/NativeRenderingPipeline.kt
+git add app/src/main/java/dev/jaspreet/airspool/render/NativeRenderingPipeline.kt
 git commit -m "feat: resolve print quality to dpi and hpcups options in NativeRenderingPipeline"
 ```
 
@@ -937,7 +937,7 @@ git commit -m "feat: resolve print quality to dpi and hpcups options in NativeRe
 ### Task 8: Plumb an options string into `HpcupsNative` and `hpcupsjni.cpp`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/render/HpcupsNative.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/render/HpcupsNative.kt`
 - Modify: `app/src/main/cpp/hpcupsjni.cpp`
 
 No JVM unit test — this is a JNI/native signature change, verified via the hardware smoke test in Task 9 (requires an NDK/CMake rebuild, not exercised by JVM unit tests).
@@ -947,7 +947,7 @@ No JVM unit test — this is a JNI/native signature change, verified via the har
 `HpcupsNative.kt` currently reads:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 object HpcupsNative {
     init { System.loadLibrary("hpcupsjni") }
@@ -965,7 +965,7 @@ object HpcupsNative {
 Replace with:
 
 ```kotlin
-package dev.jaspreet.printserver.render
+package dev.jaspreet.airspool.render
 
 object HpcupsNative {
     init { System.loadLibrary("hpcupsjni") }
@@ -993,7 +993,7 @@ static int run_hpcups(int inputFd, int outputFd, const char *ppd) {
     g_hpcups_output_fd = outputFd;
 
     char *argv[] = { (char *)"hpcups", (char *)"1", (char *)"android",
-                     (char *)"printserver", (char *)"1", (char *)"", NULL };
+                     (char *)"airspool", (char *)"1", (char *)"", NULL };
     return hpcups_main(6, argv);
 }
 ```
@@ -1007,7 +1007,7 @@ static int run_hpcups(int inputFd, int outputFd, const char *ppd, const char *op
     g_hpcups_output_fd = outputFd;
 
     char *argv[] = { (char *)"hpcups", (char *)"1", (char *)"android",
-                     (char *)"printserver", (char *)"1", (char *)options, NULL };
+                     (char *)"airspool", (char *)"1", (char *)options, NULL };
     return hpcups_main(6, argv);
 }
 ```
@@ -1016,7 +1016,7 @@ The `encode` JNI function currently reads:
 
 ```cpp
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encode(
     JNIEnv *env, jobject thiz,
     jbyteArray jrgb, jint width, jint height, jint dpi,
     jstring jppdPath, jstring joutPath) {
@@ -1051,7 +1051,7 @@ Replace with:
 
 ```cpp
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encode(
     JNIEnv *env, jobject thiz,
     jbyteArray jrgb, jint width, jint height, jint dpi,
     jstring jppdPath, jstring joutPath, jstring joptions) {
@@ -1088,7 +1088,7 @@ The `encodeRaster` JNI function currently reads:
 
 ```cpp
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encodeRaster(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encodeRaster(
     JNIEnv *env, jobject thiz,
     jstring jinputPath, jstring jppdPath, jstring joutPath) {
 
@@ -1119,7 +1119,7 @@ Replace with:
 
 ```cpp
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encodeRaster(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encodeRaster(
     JNIEnv *env, jobject thiz,
     jstring jinputPath, jstring jppdPath, jstring joutPath, jstring joptions) {
 
@@ -1156,7 +1156,7 @@ Expected: BUILD SUCCESSFUL — this triggers the CMake/NDK build for `hpcupsjni`
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/render/HpcupsNative.kt app/src/main/cpp/hpcupsjni.cpp
+git add app/src/main/java/dev/jaspreet/airspool/render/HpcupsNative.kt app/src/main/cpp/hpcupsjni.cpp
 git commit -m "feat: plumb a CUPS options string into hpcups for print-quality/color-mode"
 ```
 

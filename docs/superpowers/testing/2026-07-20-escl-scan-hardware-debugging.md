@@ -168,14 +168,14 @@ this session:
 
 ## Files most relevant to this history
 
-- `app/src/main/java/dev/jaspreet/printserver/scan/LedmCapabilities.kt` — carries a
+- `app/src/main/java/dev/jaspreet/airspool/scan/LedmCapabilities.kt` — carries a
   living "known issue" doc comment; check it for the most current understanding before
   re-investigating from scratch.
-- `app/src/main/java/dev/jaspreet/printserver/scan/ScanPipeline.kt`
-- `app/src/main/java/dev/jaspreet/printserver/usb/AndroidUsbTransport.kt`
-- `app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt`
-- `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
-- `app/src/main/java/dev/jaspreet/printserver/escl/EsclXml.kt`,
+- `app/src/main/java/dev/jaspreet/airspool/scan/ScanPipeline.kt`
+- `app/src/main/java/dev/jaspreet/airspool/usb/AndroidUsbTransport.kt`
+- `app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt`
+- `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
+- `app/src/main/java/dev/jaspreet/airspool/escl/EsclXml.kt`,
   `EsclTxtRecords.kt`
 
 Relevant commits (chronological): `aafecfd`, `1ca0908`, `19fe5d0`, `462fd2d`, `c8aef67`,

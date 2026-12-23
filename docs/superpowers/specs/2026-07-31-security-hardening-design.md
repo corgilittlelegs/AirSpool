@@ -1,4 +1,4 @@
-# PrintServer security hardening design
+# AirSpool security hardening design
 
 ## Context
 

@@ -6,8 +6,8 @@
 
 **Starting point:** On 2026-07-27, `./gradlew :app:testDebugUnitTest`, `./gradlew :app:assembleDebug`, and the two print-focused device-native tests passed on SM-X210:
 
-- `dev.jaspreet.printserver.LegacyPipelineWiringSmokeTest`
-- `dev.jaspreet.printserver.NativePipelineFixtureTest`
+- `dev.jaspreet.airspool.LegacyPipelineWiringSmokeTest`
+- `dev.jaspreet.airspool.NativePipelineFixtureTest`
 
 The full connected test suite was not clean because the unrelated scan hardware fixture could not find a USB DeskJet MFP. Actual paper output over USB should still be re-smoke-tested after these changes.
 
@@ -20,17 +20,17 @@ The full connected test suite was not clean because the unrelated scan hardware 
 
 **Primary files:**
 
-- `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
-- `app/src/main/java/dev/jaspreet/printserver/ipp/PrinterCapabilities.kt`
-- `app/src/main/java/dev/jaspreet/printserver/ipp/LocalIppServer.kt`
-- `app/src/main/java/dev/jaspreet/printserver/http/BodyReader.kt`
-- `app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`
-- `app/src/main/java/dev/jaspreet/printserver/relay/Raw9100Relay.kt`
-- `app/src/main/java/dev/jaspreet/printserver/render/NativeRenderingPipeline.kt`
-- `app/src/main/java/dev/jaspreet/printserver/render/HpcupsNative.kt`
+- `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
+- `app/src/main/java/dev/jaspreet/airspool/ipp/PrinterCapabilities.kt`
+- `app/src/main/java/dev/jaspreet/airspool/ipp/LocalIppServer.kt`
+- `app/src/main/java/dev/jaspreet/airspool/http/BodyReader.kt`
+- `app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`
+- `app/src/main/java/dev/jaspreet/airspool/relay/Raw9100Relay.kt`
+- `app/src/main/java/dev/jaspreet/airspool/render/NativeRenderingPipeline.kt`
+- `app/src/main/java/dev/jaspreet/airspool/render/HpcupsNative.kt`
 - `app/src/main/cpp/hpcupsjni.cpp`
 - `app/src/main/assets/ppd/hp_deskjet_2300_series.ppd`
-- `app/src/androidTest/java/dev/jaspreet/printserver/`
+- `app/src/androidTest/java/dev/jaspreet/airspool/`
 
 ---
 
@@ -40,10 +40,10 @@ The full connected test suite was not clean because the unrelated scan hardware 
 
 **Files:**
 
-- Create: `app/src/main/java/dev/jaspreet/printserver/profile/VerifiedPrinterProfile.kt`
-- Create: `app/src/main/java/dev/jaspreet/printserver/profile/VerifiedPrinterProfiles.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/profile/VerifiedPrinterProfilesTest.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/profile/VerifiedPrinterProfile.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/profile/VerifiedPrinterProfiles.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/profile/VerifiedPrinterProfilesTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
 
 - [ ] Define a small `VerifiedPrinterProfile` data class for the current verified Tier 2 path.
 - [ ] Include the DeskJet 2300 profile with model aliases from the bundled PPD's IEEE-1284 line.
@@ -57,9 +57,9 @@ The full connected test suite was not clean because the unrelated scan hardware 
 
 **Files:**
 
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerState.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerState.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`
 
 - [ ] Add fields for selected profile id/name and support status.
 - [ ] Show verified profile details in the printer-info UI when Tier 2 starts.
@@ -119,8 +119,8 @@ The full connected test suite was not clean because the unrelated scan hardware 
 
 **Files:**
 
-- Create: `app/src/main/java/dev/jaspreet/printserver/http/BodySpooler.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/http/BodySpoolerTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/http/BodySpooler.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/http/BodySpoolerTest.kt`
 - Modify: `LocalIppServer.kt`
 
 - [ ] Stream decoded HTTP bodies to a caller-provided file without materializing the full document as a `ByteArray`.
@@ -205,7 +205,7 @@ The full connected test suite was not clean because the unrelated scan hardware 
 
 **Files:**
 
-- Create: `app/src/main/java/dev/jaspreet/printserver/usb/LegacyPrinterSession.kt` or equivalent
+- Create: `app/src/main/java/dev/jaspreet/airspool/usb/LegacyPrinterSession.kt` or equivalent
 - Modify: `ServerService.kt`
 - Modify: `JobQueue.kt`
 - Modify: `Raw9100Relay.kt`
@@ -236,7 +236,7 @@ The full connected test suite was not clean because the unrelated scan hardware 
 **Files:**
 
 - Add asset: `app/src/androidTest/assets/multipage-smoke.pdf`
-- Add/modify: `app/src/androidTest/java/dev/jaspreet/printserver/NativePipelineFixtureTest.kt`
+- Add/modify: `app/src/androidTest/java/dev/jaspreet/airspool/NativePipelineFixtureTest.kt`
 
 - [ ] Render a two-page PDF through `NativeRenderingPipeline`.
 - [ ] Assert output is non-trivial and starts with ESC.
@@ -282,7 +282,7 @@ Run on a connected Android device after native/JNI/rendering changes:
 
 ```bash
 ANDROID_SERIAL=<single-device-serial> ./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=dev.jaspreet.printserver.LegacyPipelineWiringSmokeTest,dev.jaspreet.printserver.NativePipelineFixtureTest
+  -Pandroid.testInstrumentationRunnerArguments.class=dev.jaspreet.airspool.LegacyPipelineWiringSmokeTest,dev.jaspreet.airspool.NativePipelineFixtureTest
 ```
 
 Run before claiming end-to-end printing is verified:

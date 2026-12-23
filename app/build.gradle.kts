@@ -22,11 +22,11 @@ fun getGitVersionName(commitCount: Int): String {
 }
 
 android {
-    namespace = "dev.jaspreet.printserver"
+    namespace = "dev.jaspreet.airspool"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.jaspreet.printserver"
+        applicationId = "dev.jaspreet.airspool"
         minSdk = 26
         targetSdk = 35
         

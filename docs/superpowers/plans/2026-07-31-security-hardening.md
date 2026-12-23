@@ -1,4 +1,4 @@
-# PrintServer security hardening plan
+# AirSpool security hardening plan
 
 ## Phase 1: immediate network-facing risk reduction
 

@@ -15,14 +15,14 @@ Spec: `docs/superpowers/specs/2026-07-19-native-scan-pipeline-design.md`
 ### Task 1: `ScanUsb` interface detector + `UsbPrinterManager.openScanTransport`
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/usb/ScanUsb.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/usb/ScanUsbTest.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/usb/ScanUsb.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/usb/ScanUsbTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt`
 
 - [ ] **Step 1: Write the failing test**
 
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,13 +40,13 @@ class ScanUsbTest {
 
 - [ ] **Step 2: Run it to confirm it fails to compile**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.ScanUsbTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.ScanUsbTest"`
 Expected: FAIL — `ScanUsb` doesn't exist yet.
 
 - [ ] **Step 3: Create `ScanUsb.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.usb
+package dev.jaspreet.airspool.usb
 
 object ScanUsb {
     const val CLASS_VENDOR_SPECIFIC = 255
@@ -62,7 +62,7 @@ object ScanUsb {
 
 - [ ] **Step 4: Run the test to confirm it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.usb.ScanUsbTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.usb.ScanUsbTest"`
 Expected: PASS
 
 - [ ] **Step 5: Add `openScanTransport` to `UsbPrinterManager`**
@@ -90,7 +90,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 7: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/usb/ScanUsb.kt app/src/test/java/dev/jaspreet/printserver/usb/ScanUsbTest.kt app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt
+git add app/src/main/java/dev/jaspreet/airspool/usb/ScanUsb.kt app/src/test/java/dev/jaspreet/airspool/usb/ScanUsbTest.kt app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt
 git commit -m "feat: detect and open the LEDM scan USB interface"
 ```
 
@@ -99,8 +99,8 @@ git commit -m "feat: detect and open the LEDM scan USB interface"
 ### Task 2: `LedmRequests` — pure HTTP request builders
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/LedmRequests.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/scan/LedmRequestsTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/LedmRequests.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/scan/LedmRequestsTest.kt`
 
 These build the exact wire-format request text HP's own `hplip` client sends (verified
 against `scan/sane/bb_ledm.c` in HPLIP 3.24.4 — see the design spec's "Protocol findings"
@@ -109,7 +109,7 @@ section for the literal source macros this ports).
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -191,13 +191,13 @@ class LedmRequestsTest {
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmRequestsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmRequestsTest"`
 Expected: FAIL — `LedmRequests` doesn't exist yet.
 
 - [ ] **Step 3: Create `LedmRequests.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 /**
  * Builds the exact HTTP/1.1 request text for HP's LEDM scan protocol. These requests
@@ -288,13 +288,13 @@ object LedmRequests {
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmRequestsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmRequestsTest"`
 Expected: PASS (all 5 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/scan/LedmRequests.kt app/src/test/java/dev/jaspreet/printserver/scan/LedmRequestsTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/scan/LedmRequests.kt app/src/test/java/dev/jaspreet/airspool/scan/LedmRequestsTest.kt
 git commit -m "feat: add pure LEDM HTTP request builders"
 ```
 
@@ -303,9 +303,9 @@ git commit -m "feat: add pure LEDM HTTP request builders"
 ### Task 3: `PullReader` + `ChunkedHttp` — pure HTTP/1.1 chunked response decoding
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/PullReader.kt`
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/ChunkedHttp.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/scan/ChunkedHttpTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/PullReader.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/ChunkedHttp.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/scan/ChunkedHttpTest.kt`
 
 Every LEDM response is real HTTP/1.1: a status line, headers until a blank line, then a
 chunked-transfer-encoded body (RFC 7230 §4.1) — confirmed by reading HPLIP's own
@@ -317,7 +317,7 @@ header/chunk-framing logic, built on top of it.
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -382,13 +382,13 @@ class ChunkedHttpTest {
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.ChunkedHttpTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.ChunkedHttpTest"`
 Expected: FAIL — `PullReader`/`ChunkedHttp` don't exist yet.
 
 - [ ] **Step 3: Create `PullReader.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 import java.io.IOException
 
@@ -438,7 +438,7 @@ class PullReader(private val fill: () -> ByteArray) {
 - [ ] **Step 4: Create `ChunkedHttp.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 import java.io.ByteArrayOutputStream
 
@@ -478,13 +478,13 @@ object ChunkedHttp {
 
 - [ ] **Step 5: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.ChunkedHttpTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.ChunkedHttpTest"`
 Expected: PASS (all 5 tests)
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/scan/PullReader.kt app/src/main/java/dev/jaspreet/printserver/scan/ChunkedHttp.kt app/src/test/java/dev/jaspreet/printserver/scan/ChunkedHttpTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/scan/PullReader.kt app/src/main/java/dev/jaspreet/airspool/scan/ChunkedHttp.kt app/src/test/java/dev/jaspreet/airspool/scan/ChunkedHttpTest.kt
 git commit -m "feat: add pure HTTP/1.1 chunked response decoding for LEDM"
 ```
 
@@ -493,13 +493,13 @@ git commit -m "feat: add pure HTTP/1.1 chunked response decoding for LEDM"
 ### Task 4: `LedmResponses` — pure protocol-state parsing
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/LedmResponses.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/scan/LedmResponsesTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/LedmResponses.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/scan/LedmResponsesTest.kt`
 
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -576,13 +576,13 @@ class LedmResponsesTest {
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmResponsesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmResponsesTest"`
 Expected: FAIL — `LedmResponses`, `ScannerState`, `PollResult` don't exist yet.
 
 - [ ] **Step 3: Create `LedmResponses.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 enum class ScannerState { IDLE, BUSY, UNKNOWN }
 
@@ -636,13 +636,13 @@ object LedmResponses {
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmResponsesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmResponsesTest"`
 Expected: PASS (all 10 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/scan/LedmResponses.kt app/src/test/java/dev/jaspreet/printserver/scan/LedmResponsesTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/scan/LedmResponses.kt app/src/test/java/dev/jaspreet/airspool/scan/LedmResponsesTest.kt
 git commit -m "feat: add pure LEDM response/protocol-state parsing"
 ```
 
@@ -651,20 +651,20 @@ git commit -m "feat: add pure LEDM response/protocol-state parsing"
 ### Task 5: `ScanPipeline` — orchestration
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/ScanPipeline.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/scan/ScanPipelineTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/ScanPipeline.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/scan/ScanPipelineTest.kt`
 
 This is the only piece that touches real I/O (via `UsbTransport`), so — like
 `JobQueue`/`LocalIppServer` — it's tested here with a fake transport
-(`FakePrinterTransport`, which already exists in `app/src/test/java/dev/jaspreet/printserver/usb/FakePrinterTransport.kt`
+(`FakePrinterTransport`, which already exists in `app/src/test/java/dev/jaspreet/airspool/usb/FakePrinterTransport.kt`
 and is scriptable per-request), not real hardware. Real-hardware verification is Task 6.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -790,15 +790,15 @@ class ScanPipelineTest {
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.ScanPipelineTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.ScanPipelineTest"`
 Expected: FAIL — `ScanPipeline` doesn't exist yet.
 
 - [ ] **Step 3: Create `ScanPipeline.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
-import dev.jaspreet.printserver.usb.UsbTransport
+import dev.jaspreet.airspool.usb.UsbTransport
 import java.io.File
 import java.io.IOException
 
@@ -880,13 +880,13 @@ class ScanPipeline(
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.ScanPipelineTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.ScanPipelineTest"`
 Expected: PASS (all 5 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/scan/ScanPipeline.kt app/src/test/java/dev/jaspreet/printserver/scan/ScanPipelineTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/scan/ScanPipeline.kt app/src/test/java/dev/jaspreet/airspool/scan/ScanPipelineTest.kt
 git commit -m "feat: add ScanPipeline orchestrating the LEDM scan sequence"
 ```
 
@@ -895,7 +895,7 @@ git commit -m "feat: add ScanPipeline orchestrating the LEDM scan sequence"
 ### Task 6: Device androidTest — real hardware verification
 
 **Files:**
-- Create: `app/src/androidTest/java/dev/jaspreet/printserver/ScanPipelineHardwareTest.kt`
+- Create: `app/src/androidTest/java/dev/jaspreet/airspool/ScanPipelineHardwareTest.kt`
 
 Unlike Tasks 1-5, this cannot be fully specified in advance: the exact `Host` header
 value the firmware expects, and the correct platen region units (the `XStart`/`Width`/
@@ -906,12 +906,12 @@ empirically, not guessed.
 - [ ] **Step 1: Write the test against the current placeholder defaults**
 
 ```kotlin
-package dev.jaspreet.printserver
+package dev.jaspreet.airspool
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.jaspreet.printserver.scan.ScanPipeline
-import dev.jaspreet.printserver.usb.UsbPrinterManager
+import dev.jaspreet.airspool.scan.ScanPipeline
+import dev.jaspreet.airspool.usb.UsbPrinterManager
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -950,7 +950,7 @@ class ScanPipelineHardwareTest {
 
 Run: `./gradlew :app:installDebug` (installs the current build), then place a real page
 on the DeskJet 2300-series flatbed, then run:
-`./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.printserver.ScanPipelineHardwareTest"`
+`./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.airspool.ScanPipelineHardwareTest"`
 
 - [ ] **Step 3: If it fails, diagnose against real device behavior — do not guess further**
 
@@ -980,9 +980,9 @@ Common things to check first, in order of likelihood:
 - [ ] **Step 4: Once passing, commit**
 
 ```bash
-git add app/src/androidTest/java/dev/jaspreet/printserver/ScanPipelineHardwareTest.kt
+git add app/src/androidTest/java/dev/jaspreet/airspool/ScanPipelineHardwareTest.kt
 # If Step 3 required fixing ScanPipeline.kt's constants or host value, include that file too:
-# git add app/src/main/java/dev/jaspreet/printserver/scan/ScanPipeline.kt
+# git add app/src/main/java/dev/jaspreet/airspool/scan/ScanPipeline.kt
 git commit -m "test: add device-only hardware smoke test for the scan pipeline"
 ```
 
@@ -1004,7 +1004,7 @@ Expected: BUILD SUCCESSFUL (no native build changes in this plan, but confirms n
 
 - [ ] **Step 3: Confirm the hardware test from Task 6 still passes**
 
-Run: `./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.printserver.ScanPipelineHardwareTest"`
+Run: `./gradlew :app:connectedDebugAndroidTest --tests "dev.jaspreet.airspool.ScanPipelineHardwareTest"`
 Expected: PASS, with a real physical page on the flatbed.
 
 - [ ] **Step 4: Update `CLAUDE.md` and `AGENTS.md`**

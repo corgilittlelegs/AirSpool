@@ -17,13 +17,13 @@
 ### Task 1: `ActivityEntry` / `ActivityLog` data model
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/activity/ActivityLog.kt`
-- Test: `app/src/test/java/dev/jaspreet/printserver/activity/ActivityLogTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/activity/ActivityLog.kt`
+- Test: `app/src/test/java/dev/jaspreet/airspool/activity/ActivityLogTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
 ```kotlin
-package dev.jaspreet.printserver.activity
+package dev.jaspreet.airspool.activity
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -101,13 +101,13 @@ class ActivityLogTest {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.activity.ActivityLogTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.activity.ActivityLogTest"`
 Expected: FAIL — `ActivityLog`/`ActivityStatus` unresolved references (files don't exist yet).
 
 - [ ] **Step 3: Write the implementation**
 
 ```kotlin
-package dev.jaspreet.printserver.activity
+package dev.jaspreet.airspool.activity
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -171,13 +171,13 @@ object ActivityLog {
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.activity.ActivityLogTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.activity.ActivityLogTest"`
 Expected: PASS (6 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/activity/ActivityLog.kt app/src/test/java/dev/jaspreet/printserver/activity/ActivityLogTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/activity/ActivityLog.kt app/src/test/java/dev/jaspreet/airspool/activity/ActivityLogTest.kt
 git commit -m "feat: add ActivityLog session-only print activity store"
 ```
 
@@ -186,9 +186,9 @@ git commit -m "feat: add ActivityLog session-only print activity store"
 ### Task 2: `JobQueue` state-change callback + client address on `PrintJob`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -225,7 +225,7 @@ Add to `JobQueueTest.kt` (new test, existing tests untouched):
     fun `cancel fires onJobStateChanged with CANCELED before deleting the spool file`() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val blockingPipeline = object : dev.jaspreet.printserver.render.RenderingPipeline {
+        val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(document: File, output: File, format: String) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -249,7 +249,7 @@ Add to `JobQueueTest.kt` (new test, existing tests untouched):
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: FAIL to compile — `onJobStateChanged` param and `clientAddress` param don't exist yet.
 
 - [ ] **Step 3: Write the implementation**
@@ -257,7 +257,7 @@ Expected: FAIL to compile — `onJobStateChanged` param and `clientAddress` para
 Edit `PrintJob.kt` — add `clientAddress`:
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 import java.io.File
 
@@ -384,13 +384,13 @@ Update `cancel()` to fire the callback before deleting the spool file (so a list
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: PASS (all existing tests + 3 new ones, 7 total)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt
 git commit -m "feat: add JobQueue state-change callback and client address tracking"
 ```
 
@@ -399,7 +399,7 @@ git commit -m "feat: add JobQueue state-change callback and client address track
 ### Task 3: Thread client address from `LocalIppServer` into `JobQueue`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ipp/LocalIppServer.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ipp/LocalIppServer.kt`
 
 - [ ] **Step 1: Edit `handleClient` to capture the client address and pass it through**
 
@@ -524,12 +524,12 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 3: Run the full JVM unit test suite to verify nothing else broke**
 
 Run: `./gradlew :app:testDebugUnitTest`
-Expected: PASS (no test in this repo currently calls `handleIpp`/`printJob`/`createJob` directly — they're exercised only through the socket-level `LocalIppServer` integration path, if any test does, it must still pass unchanged since only new trailing params with no default were added as required positional/lambda-adjacent args; check `app/src/test/java/dev/jaspreet/printserver/ipp/` for any `LocalIppServerTest` and confirm)
+Expected: PASS (no test in this repo currently calls `handleIpp`/`printJob`/`createJob` directly — they're exercised only through the socket-level `LocalIppServer` integration path, if any test does, it must still pass unchanged since only new trailing params with no default were added as required positional/lambda-adjacent args; check `app/src/test/java/dev/jaspreet/airspool/ipp/` for any `LocalIppServerTest` and confirm)
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/ipp/LocalIppServer.kt
+git add app/src/main/java/dev/jaspreet/airspool/ipp/LocalIppServer.kt
 git commit -m "feat: thread client address from LocalIppServer into JobQueue"
 ```
 
@@ -538,15 +538,15 @@ git commit -m "feat: thread client address from LocalIppServer into JobQueue"
 ### Task 4: Wire Tier 2 (`ServerService`) to `ActivityLog`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
 
 - [ ] **Step 1: Add the import and per-job activity-id map, wire `onJobStateChanged` in `startLegacyPipeline`**
 
-Add import near the other `dev.jaspreet.printserver.*` imports (after the `discovery` imports, alphabetically before `ipp`):
+Add import near the other `dev.jaspreet.airspool.*` imports (after the `discovery` imports, alphabetically before `ipp`):
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityLog
-import dev.jaspreet.printserver.activity.ActivityStatus
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.activity.ActivityStatus
 ```
 
 In `startLegacyPipeline` (`ServerService.kt:163-218`), replace the `JobQueue(...)` construction:
@@ -561,11 +561,11 @@ In `startLegacyPipeline` (`ServerService.kt:163-218`), replace the `JobQueue(...
             },
             onJobStateChanged = { job ->
                 val status = when (job.state) {
-                    dev.jaspreet.printserver.jobs.JobState.PENDING,
-                    dev.jaspreet.printserver.jobs.JobState.PROCESSING -> ActivityStatus.PRINTING
-                    dev.jaspreet.printserver.jobs.JobState.COMPLETED -> ActivityStatus.PRINTED
-                    dev.jaspreet.printserver.jobs.JobState.ABORTED,
-                    dev.jaspreet.printserver.jobs.JobState.CANCELED -> ActivityStatus.FAILED
+                    dev.jaspreet.airspool.jobs.JobState.PENDING,
+                    dev.jaspreet.airspool.jobs.JobState.PROCESSING -> ActivityStatus.PRINTING
+                    dev.jaspreet.airspool.jobs.JobState.COMPLETED -> ActivityStatus.PRINTED
+                    dev.jaspreet.airspool.jobs.JobState.ABORTED,
+                    dev.jaspreet.airspool.jobs.JobState.CANCELED -> ActivityStatus.FAILED
                 }
                 val activityId = jobActivityIds.getOrPut(job.id) {
                     ActivityLog.record(
@@ -576,8 +576,8 @@ In `startLegacyPipeline` (`ServerService.kt:163-218`), replace the `JobQueue(...
                 ActivityLog.update(activityId) { e ->
                     e.copy(
                         status = status,
-                        sizeBytes = if (job.state == dev.jaspreet.printserver.jobs.JobState.PENDING ||
-                            job.state == dev.jaspreet.printserver.jobs.JobState.PROCESSING
+                        sizeBytes = if (job.state == dev.jaspreet.airspool.jobs.JobState.PENDING ||
+                            job.state == dev.jaspreet.airspool.jobs.JobState.PROCESSING
                         ) job.spoolFile.length() else e.sizeBytes,
                         completedAt = if (status != ActivityStatus.PRINTING) System.currentTimeMillis() else e.completedAt,
                         failureReason = if (status == ActivityStatus.FAILED) job.stateReason else e.failureReason,
@@ -587,7 +587,7 @@ In `startLegacyPipeline` (`ServerService.kt:163-218`), replace the `JobQueue(...
         ).also { jobQueue = it }
 ```
 
-(The fully-qualified `JobState` references avoid adding a same-named import that could collide if this file ever imports another `JobState`-like enum; feel free to add a normal `import dev.jaspreet.printserver.jobs.JobState` at the top instead and drop the qualification, either is fine — this file doesn't currently import it.)
+(The fully-qualified `JobState` references avoid adding a same-named import that could collide if this file ever imports another `JobState`-like enum; feel free to add a normal `import dev.jaspreet.airspool.jobs.JobState` at the top instead and drop the qualification, either is fine — this file doesn't currently import it.)
 
 - [ ] **Step 2: Clear the log when the server stops**
 
@@ -612,7 +612,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt
+git add app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt
 git commit -m "feat: record Tier 2 print jobs into ActivityLog"
 ```
 
@@ -621,16 +621,16 @@ git commit -m "feat: record Tier 2 print jobs into ActivityLog"
 ### Task 5: Tier 1 IPP-operation peek + `ActivityLog` entries in `IppRelayServer`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/relay/IppRelayServer.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/relay/IppRelayServerTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/relay/IppRelayServer.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/relay/IppRelayServerTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
 Add to `IppRelayServerTest.kt`:
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityLog
-import dev.jaspreet.printserver.activity.ActivityStatus
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.activity.ActivityStatus
 import org.junit.Before
 ```
 
@@ -724,7 +724,7 @@ import org.junit.Before
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.IppRelayServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.IppRelayServerTest"`
 Expected: FAIL — new tests fail (no activity entries recorded yet; `IppRelayServer` doesn't reference `ActivityLog`).
 
 - [ ] **Step 3: Write the implementation**
@@ -732,12 +732,12 @@ Expected: FAIL — new tests fail (no activity entries recorded yet; `IppRelaySe
 Edit `IppRelayServer.kt`:
 
 ```kotlin
-package dev.jaspreet.printserver.relay
+package dev.jaspreet.airspool.relay
 
 import android.util.Log
-import dev.jaspreet.printserver.activity.ActivityLog
-import dev.jaspreet.printserver.activity.ActivityStatus
-import dev.jaspreet.printserver.http.HttpHead
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.activity.ActivityStatus
+import dev.jaspreet.airspool.http.HttpHead
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
@@ -881,18 +881,18 @@ class IppRelayServer(
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.IppRelayServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.IppRelayServerTest"`
 Expected: PASS (all existing tests + 4 new ones)
 
 - [ ] **Step 5: Run the full relay test package to confirm `HttpRelay`/`ChannelPool` interaction is unaffected**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.relay.*"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.relay.*"`
 Expected: PASS
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/relay/IppRelayServer.kt app/src/test/java/dev/jaspreet/printserver/relay/IppRelayServerTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/relay/IppRelayServer.kt app/src/test/java/dev/jaspreet/airspool/relay/IppRelayServerTest.kt
 git commit -m "feat: record Tier 1 print activity via IPP operation-id peek"
 ```
 
@@ -901,21 +901,21 @@ git commit -m "feat: record Tier 1 print activity via IPP operation-id peek"
 ### Task 6: `ActivityCard` composable
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`
 
 - [ ] **Step 1: Add imports**
 
-Add alongside the existing imports at the top of `PrintServerApp.kt`:
+Add alongside the existing imports at the top of `AirSpoolApp.kt`:
 
 ```kotlin
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import dev.jaspreet.printserver.activity.ActivityEntry
-import dev.jaspreet.printserver.activity.ActivityStatus
+import dev.jaspreet.airspool.activity.ActivityEntry
+import dev.jaspreet.airspool.activity.ActivityStatus
 ```
 
-- [ ] **Step 2: Add the `ActivityCard` composable** (place it after the `PrintServerApp` function, at file scope)
+- [ ] **Step 2: Add the `ActivityCard` composable** (place it after the `AirSpoolApp` function, at file scope)
 
 ```kotlin
 @Composable
@@ -1050,12 +1050,12 @@ private fun formatBytes(bytes: Long): String = when {
 
 - [ ] **Step 3: Insert `ActivityCard` into the active-sharing view**
 
-In `PrintServerApp`, the "ACTIVE SHARING STATE VIEW" branch currently ends with the "Connection Specifications" card (`details.forEach { ... }` block) followed directly by the "Bottom Stop Sharing Button". Add a new `activityEntries` parameter to `PrintServerApp` and insert the card between them:
+In `AirSpoolApp`, the "ACTIVE SHARING STATE VIEW" branch currently ends with the "Connection Specifications" card (`details.forEach { ... }` block) followed directly by the "Bottom Stop Sharing Button". Add a new `activityEntries` parameter to `AirSpoolApp` and insert the card between them:
 
 ```kotlin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PrintServerApp(
+fun AirSpoolApp(
     status: ServerStatus,
     activityEntries: List<ActivityEntry>,
     onStartServerClick: () -> Unit,
@@ -1076,12 +1076,12 @@ Immediately after the "Connection Specifications" `Card { ... }` block closes (r
 - [ ] **Step 4: Build to verify it compiles**
 
 Run: `./gradlew :app:compileDebugKotlin`
-Expected: BUILD SUCCESSFUL (will fail until Task 7 updates the caller in `MainActivity.kt` — if building standalone fails only on `MainActivity.kt`'s call site, that's expected and resolved next task; if it fails inside `PrintServerApp.kt` itself, fix before proceeding)
+Expected: BUILD SUCCESSFUL (will fail until Task 7 updates the caller in `MainActivity.kt` — if building standalone fails only on `MainActivity.kt`'s call site, that's expected and resolved next task; if it fails inside `AirSpoolApp.kt` itself, fix before proceeding)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt
+git add app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt
 git commit -m "feat: add ActivityCard to the active-sharing screen"
 ```
 
@@ -1090,12 +1090,12 @@ git commit -m "feat: add ActivityCard to the active-sharing screen"
 ### Task 7: Wire `MainActivity` to `ActivityLog`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/MainActivity.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/MainActivity.kt`
 
-- [ ] **Step 1: Collect `ActivityLog.entries` and pass it to `PrintServerApp`**
+- [ ] **Step 1: Collect `ActivityLog.entries` and pass it to `AirSpoolApp`**
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityLog
+import dev.jaspreet.airspool.activity.ActivityLog
 ```
 
 ```kotlin
@@ -1103,8 +1103,8 @@ import dev.jaspreet.printserver.activity.ActivityLog
             val status by ServerState.status.collectAsStateWithLifecycle()
             val activityEntries by ActivityLog.entries.collectAsStateWithLifecycle()
 
-            PrintServerTheme {
-                PrintServerApp(
+            AirSpoolTheme {
+                AirSpoolApp(
                     status = status,
                     activityEntries = activityEntries,
                     onStartServerClick = { startServerIfPermitted() },
@@ -1129,8 +1129,8 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/MainActivity.kt
-git commit -m "feat: wire ActivityLog into MainActivity and PrintServerApp"
+git add app/src/main/java/dev/jaspreet/airspool/MainActivity.kt
+git commit -m "feat: wire ActivityLog into MainActivity and AirSpoolApp"
 ```
 
 ---

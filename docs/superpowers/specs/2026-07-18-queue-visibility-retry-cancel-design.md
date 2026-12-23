@@ -31,7 +31,7 @@ with immediate spool deletion, same as today.
 
 ## Design
 
-### `PrintJob` (`app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt`)
+### `PrintJob` (`app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt`)
 
 Add two fields:
 - `submittedAtMs: Long` — set at construction (`System.currentTimeMillis()`), used for
@@ -39,7 +39,7 @@ Add two fields:
 - `retryOf: Int? = null` — set when a job was created via `retry()`, points at the
   original job id. Tracking/debugging only, not used for any control-flow decision.
 
-### `JobQueue` (`app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`)
+### `JobQueue` (`app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`)
 
 - `process()`'s `finally` block stops deleting `job.spoolFile` when the terminal state
   is `ABORTED`. (`COMPLETED` and `CANCELED` keep deleting immediately as today.) The
@@ -63,21 +63,21 @@ Add two fields:
   jobs (ascending). No new bookkeeping needed — `nextId` is already a strictly
   increasing `AtomicInteger`, so id order == submission order == FIFO order.
 
-### `ActivityEntry` (`app/src/main/java/dev/jaspreet/printserver/activity/ActivityLog.kt`)
+### `ActivityEntry` (`app/src/main/java/dev/jaspreet/airspool/activity/ActivityLog.kt`)
 
 Add `jobId: Int? = null` — the underlying Tier-2 `PrintJob.id`, so the UI can call
 `queue.retry(entry.jobId)` / `queue.cancel(entry.jobId)` directly from an activity row.
 Populated in `ServerService`'s `onJobStateChanged` callback alongside the existing
 `jobActivityIds` map (which goes the other direction: job id → activity id).
 
-### `ServerService` (`app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`)
+### `ServerService` (`app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`)
 
 Exposes the live queue as a `StateFlow<List<PrintJob>>` (or an equivalent snapshot list
 updated on the same `onJobStateChanged` firing already used for `ActivityLog`), scoped
 to the same session as `jobQueue` itself — cleared when the service stops, same
 lifecycle as `ActivityLog.clear()` today.
 
-### UI (`app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`)
+### UI (`app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`)
 
 - New `QueueCard` composable, rendered above the existing `ActivityCard`. One row per
   PENDING/PROCESSING job: name, status ("Queued" / "Printing…"), queue position (PENDING

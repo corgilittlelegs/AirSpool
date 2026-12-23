@@ -53,7 +53,7 @@ static int run_hpcups(int inputFd, int outputFd, const char *ppd, const char *op
     g_hpcups_output_fd = outputFd;
 
     char *argv[] = { (char *)"hpcups", (char *)"1", (char *)"android",
-                     (char *)"printserver", (char *)"1", (char *)options, NULL };
+                     (char *)"airspool", (char *)"1", (char *)options, NULL };
     return hpcups_main(6, argv);
 }
 
@@ -115,7 +115,7 @@ static void *feed_raster(void *arg) {
  * NOT thread-safe (globals + hpcups statics): callers must serialize.
  */
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encode(
     JNIEnv *env, jobject thiz,
     jbyteArray jrgb, jint width, jint height, jint dpi,
     jstring jppdPath, jstring joutPath, jstring joptions) {
@@ -209,7 +209,7 @@ Java_dev_jaspreet_printserver_render_HpcupsNative_encode(
  * one of the HPCUPS_ERR_* negative constants above on setup failure.
  */
 extern "C" JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_HpcupsNative_encodeRaster(
+Java_dev_jaspreet_airspool_render_HpcupsNative_encodeRaster(
     JNIEnv *env, jobject thiz,
     jstring jinputPath, jstring jppdPath, jstring joutPath, jstring joptions) {
 

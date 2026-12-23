@@ -17,16 +17,16 @@ Spec: `docs/superpowers/specs/2026-07-19-escl-scan-server-design.md`
 ### Task 1: `ScanColorMode` + widen `LedmRequests`/`ScanPipeline` for resolution and color mode
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/ScanColorMode.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/scan/LedmRequests.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/scan/ScanPipeline.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/scan/LedmRequestsTest.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/scan/ScanPipelineTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/ScanColorMode.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/scan/LedmRequests.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/scan/ScanPipeline.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/scan/LedmRequestsTest.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/scan/ScanPipelineTest.kt`
 
 - [ ] **Step 1: Create `ScanColorMode.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 /** Maps to LEDM's ColorSpace field: COLOR->Color (Color8), GRAYSCALE->Gray (Gray8).
  *  LEDM's ce_element table also defines a K1 (1-bit black-and-white) mode, but
@@ -76,7 +76,7 @@ parameter, rather than leaving it on an old signature):
 
 - [ ] **Step 3: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmRequestsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmRequestsTest"`
 Expected: FAIL — `createJobBody` doesn't accept a `colorSpace` parameter yet, and the
 existing test's call site is now missing a required argument (compile error).
 
@@ -147,7 +147,7 @@ with:
 
 - [ ] **Step 5: Run the `LedmRequests` tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmRequestsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmRequestsTest"`
 Expected: PASS (all tests, including the two above)
 
 - [ ] **Step 6: Write the failing test for `ScanPipeline`'s new parameters**
@@ -192,7 +192,7 @@ helpers already in that file):
 
 - [ ] **Step 7: Run to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.ScanPipelineTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.ScanPipelineTest"`
 Expected: FAIL — `scan()` doesn't accept `resolution`/`colorMode` parameters yet.
 
 - [ ] **Step 8: Widen `ScanPipeline.scan()`**
@@ -236,13 +236,13 @@ same way immediately afterward.)
 
 - [ ] **Step 9: Run the `ScanPipeline` tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.ScanPipelineTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.ScanPipelineTest"`
 Expected: PASS (all tests, including the new one)
 
 - [ ] **Step 10: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/scan/ScanColorMode.kt app/src/main/java/dev/jaspreet/printserver/scan/LedmRequests.kt app/src/main/java/dev/jaspreet/printserver/scan/ScanPipeline.kt app/src/test/java/dev/jaspreet/printserver/scan/LedmRequestsTest.kt app/src/test/java/dev/jaspreet/printserver/scan/ScanPipelineTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/scan/ScanColorMode.kt app/src/main/java/dev/jaspreet/airspool/scan/LedmRequests.kt app/src/main/java/dev/jaspreet/airspool/scan/ScanPipeline.kt app/src/test/java/dev/jaspreet/airspool/scan/LedmRequestsTest.kt app/src/test/java/dev/jaspreet/airspool/scan/ScanPipelineTest.kt
 git commit -m "feat: make ScanPipeline's resolution and color mode configurable"
 ```
 
@@ -251,10 +251,10 @@ git commit -m "feat: make ScanPipeline's resolution and color mode configurable"
 ### Task 2: `LedmCapabilities` — live scanner capability query
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/scan/LedmCapabilities.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/scan/LedmCapabilitiesTest.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/scan/LedmRequests.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/scan/LedmRequestsTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/scan/LedmCapabilities.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/scan/LedmCapabilitiesTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/scan/LedmRequests.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/scan/LedmRequestsTest.kt`
 
 Mirrors Tier 1's `PrinterQuery` (live capability query) rather than Tier 2 print's
 hardcoded `PrinterCapabilities`. The parsing logic here ports `bb_ledm.c`'s
@@ -286,7 +286,7 @@ Write the failing test first, add to `LedmRequestsTest.kt`:
     }
 ```
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmRequestsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmRequestsTest"`
 Expected: FAIL — `scanCapsRequest` doesn't exist yet.
 
 Add to `LedmRequests.kt`, right after `statusRequest`:
@@ -305,13 +305,13 @@ Add to `LedmRequests.kt`, right after `statusRequest`:
             ZERO_FOOTER
 ```
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmRequestsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmRequestsTest"`
 Expected: PASS
 
 - [ ] **Step 2: Write the failing tests for parsing `ScanCaps` XML**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -380,15 +380,15 @@ class LedmCapabilitiesTest {
 
 - [ ] **Step 3: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmCapabilitiesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmCapabilitiesTest"`
 Expected: FAIL — `LedmCapabilities` doesn't exist yet.
 
 - [ ] **Step 4: Create `LedmCapabilities.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.scan
+package dev.jaspreet.airspool.scan
 
-import dev.jaspreet.printserver.usb.UsbTransport
+import dev.jaspreet.airspool.usb.UsbTransport
 
 data class ScannerCapabilities(
     val maxWidth: Int,
@@ -449,13 +449,13 @@ object LedmCapabilities {
 
 - [ ] **Step 5: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.scan.LedmCapabilitiesTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.scan.LedmCapabilitiesTest"`
 Expected: PASS (all 4 tests)
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/scan/LedmCapabilities.kt app/src/test/java/dev/jaspreet/printserver/scan/LedmCapabilitiesTest.kt app/src/main/java/dev/jaspreet/printserver/scan/LedmRequests.kt app/src/test/java/dev/jaspreet/printserver/scan/LedmRequestsTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/scan/LedmCapabilities.kt app/src/test/java/dev/jaspreet/airspool/scan/LedmCapabilitiesTest.kt app/src/main/java/dev/jaspreet/airspool/scan/LedmRequests.kt app/src/test/java/dev/jaspreet/airspool/scan/LedmRequestsTest.kt
 git commit -m "feat: add live scanner capability query (LedmCapabilities)"
 ```
 
@@ -464,8 +464,8 @@ git commit -m "feat: add live scanner capability query (LedmCapabilities)"
 ### Task 3: `EsclXml` — eSCL wire-format translation
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/escl/EsclXml.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/escl/EsclXmlTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/escl/EsclXml.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/escl/EsclXmlTest.kt`
 
 Pure functions: no I/O. See this plan's top-level note on eSCL XML fidelity — these
 shapes follow well-known public eSCL/Mopria conventions, validated for real in Task 6.
@@ -473,10 +473,10 @@ shapes follow well-known public eSCL/Mopria conventions, validated for real in T
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.escl
+package dev.jaspreet.airspool.escl
 
-import dev.jaspreet.printserver.scan.ScanColorMode
-import dev.jaspreet.printserver.scan.ScannerCapabilities
+import dev.jaspreet.airspool.scan.ScanColorMode
+import dev.jaspreet.airspool.scan.ScannerCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -490,9 +490,9 @@ class EsclXmlTest {
             supportedResolutions = listOf(75, 150, 300, 600),
             supportedColorModes = setOf(ScanColorMode.COLOR, ScanColorMode.GRAYSCALE),
         )
-        val xml = EsclXml.scannerCapabilities(caps, makeAndModel = "PrintServer Scanner")
+        val xml = EsclXml.scannerCapabilities(caps, makeAndModel = "AirSpool Scanner")
 
-        assertTrue(xml.contains("<pwg:MakeAndModel>PrintServer Scanner</pwg:MakeAndModel>"))
+        assertTrue(xml.contains("<pwg:MakeAndModel>AirSpool Scanner</pwg:MakeAndModel>"))
         assertTrue(xml.contains("<scan:MaxWidth>2550</scan:MaxWidth>"))
         assertTrue(xml.contains("<scan:MaxHeight>3300</scan:MaxHeight>"))
         assertTrue(xml.contains("<scan:ColorMode>RGB24</scan:ColorMode>"))
@@ -509,7 +509,7 @@ class EsclXmlTest {
             supportedResolutions = listOf(300),
             supportedColorModes = setOf(ScanColorMode.GRAYSCALE),
         )
-        val xml = EsclXml.scannerCapabilities(caps, makeAndModel = "PrintServer Scanner")
+        val xml = EsclXml.scannerCapabilities(caps, makeAndModel = "AirSpool Scanner")
         assertFalse(xml.contains("RGB24"))
         assertTrue(xml.contains("Grayscale8"))
     }
@@ -560,16 +560,16 @@ alongside the other JUnit imports at the top of the file.)
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.escl.EsclXmlTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.escl.EsclXmlTest"`
 Expected: FAIL — `EsclXml`, `EsclJobInfo` don't exist yet.
 
 - [ ] **Step 3: Create `EsclXml.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.escl
+package dev.jaspreet.airspool.escl
 
-import dev.jaspreet.printserver.scan.ScanColorMode
-import dev.jaspreet.printserver.scan.ScannerCapabilities
+import dev.jaspreet.airspool.scan.ScanColorMode
+import dev.jaspreet.airspool.scan.ScannerCapabilities
 
 data class EsclScanSettings(val resolution: Int?, val colorMode: ScanColorMode?)
 
@@ -637,13 +637,13 @@ object EsclXml {
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.escl.EsclXmlTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.escl.EsclXmlTest"`
 Expected: PASS (all 6 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/escl/EsclXml.kt app/src/test/java/dev/jaspreet/printserver/escl/EsclXmlTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/escl/EsclXml.kt app/src/test/java/dev/jaspreet/airspool/escl/EsclXmlTest.kt
 git commit -m "feat: add eSCL XML request/response translation"
 ```
 
@@ -652,8 +652,8 @@ git commit -m "feat: add eSCL XML request/response translation"
 ### Task 4: `LocalEsclServer` — HTTP server and job tracking
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/escl/LocalEsclServer.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/escl/LocalEsclServerTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/escl/LocalEsclServer.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/escl/LocalEsclServerTest.kt`
 
 Structurally mirrors `LocalIppServer`: own `ServerSocket`, own accept-loop, semaphore-
 bounded connections, reuses `HttpHead`/`BodyReader`. Because this hardware supports only
@@ -664,11 +664,11 @@ matching the real hardware's exclusivity.
 - [ ] **Step 1: Write the failing tests**
 
 ```kotlin
-package dev.jaspreet.printserver.escl
+package dev.jaspreet.airspool.escl
 
-import dev.jaspreet.printserver.scan.ScanColorMode
-import dev.jaspreet.printserver.scan.ScannerCapabilities
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.scan.ScanColorMode
+import dev.jaspreet.airspool.scan.ScannerCapabilities
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -695,7 +695,7 @@ class LocalEsclServerTest {
         },
     ): Int {
         val s = LocalEsclServer(
-            port = 0, makeAndModel = "PrintServer Scanner", capabilities = capabilities,
+            port = 0, makeAndModel = "AirSpool Scanner", capabilities = capabilities,
             spoolDir = createTempDir(), performScan = onScan,
         )
         s.start(bindAddress = null)
@@ -794,18 +794,18 @@ class LocalEsclServerTest {
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.escl.LocalEsclServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.escl.LocalEsclServerTest"`
 Expected: FAIL — `LocalEsclServer` doesn't exist yet.
 
 - [ ] **Step 3: Create `LocalEsclServer.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.escl
+package dev.jaspreet.airspool.escl
 
-import dev.jaspreet.printserver.http.BodyReader
-import dev.jaspreet.printserver.http.HttpHead
-import dev.jaspreet.printserver.scan.ScanColorMode
-import dev.jaspreet.printserver.scan.ScannerCapabilities
+import dev.jaspreet.airspool.http.BodyReader
+import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.scan.ScanColorMode
+import dev.jaspreet.airspool.scan.ScannerCapabilities
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -981,13 +981,13 @@ class LocalEsclServer(
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.escl.LocalEsclServerTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.escl.LocalEsclServerTest"`
 Expected: PASS (all 5 tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/escl/LocalEsclServer.kt app/src/test/java/dev/jaspreet/printserver/escl/LocalEsclServerTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/escl/LocalEsclServer.kt app/src/test/java/dev/jaspreet/airspool/escl/LocalEsclServerTest.kt
 git commit -m "feat: add LocalEsclServer, the network-facing eSCL scanner"
 ```
 
@@ -996,17 +996,17 @@ git commit -m "feat: add LocalEsclServer, the network-facing eSCL scanner"
 ### Task 5: mDNS `_uscan._tcp` discovery
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/discovery/DiscoveryAdvertiser.kt`
-- Modify: `app/src/main/java/dev/jaspreet/printserver/discovery/NsdAdvertiser.kt`
-- Create: `app/src/main/java/dev/jaspreet/printserver/escl/EsclTxtRecords.kt`
-- Create: `app/src/test/java/dev/jaspreet/printserver/escl/EsclTxtRecordsTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/discovery/DiscoveryAdvertiser.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/discovery/NsdAdvertiser.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/escl/EsclTxtRecords.kt`
+- Create: `app/src/test/java/dev/jaspreet/airspool/escl/EsclTxtRecordsTest.kt`
 
 - [ ] **Step 1: Add `advertiseEscl` to the `DiscoveryAdvertiser` interface**
 
 In `DiscoveryAdvertiser.kt`, add a new method alongside the existing ones:
 
 ```kotlin
-package dev.jaspreet.printserver.discovery
+package dev.jaspreet.airspool.discovery
 
 interface DiscoveryAdvertiser {
     fun advertiseIpp(name: String, port: Int, txt: Map<String, String>)
@@ -1036,10 +1036,10 @@ In `NsdAdvertiser.kt`, add a new method alongside `advertiseIpp`:
 - [ ] **Step 3: Write the failing test for the eSCL TXT record shape**
 
 ```kotlin
-package dev.jaspreet.printserver.escl
+package dev.jaspreet.airspool.escl
 
-import dev.jaspreet.printserver.scan.ScanColorMode
-import dev.jaspreet.printserver.scan.ScannerCapabilities
+import dev.jaspreet.airspool.scan.ScanColorMode
+import dev.jaspreet.airspool.scan.ScannerCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -1051,8 +1051,8 @@ class EsclTxtRecordsTest {
             supportedResolutions = listOf(300, 600),
             supportedColorModes = setOf(ScanColorMode.COLOR, ScanColorMode.GRAYSCALE),
         )
-        val txt = EsclTxtRecords.forEscl(caps, makeAndModel = "PrintServer Scanner")
-        assertEquals("PrintServer Scanner", txt["ty"])
+        val txt = EsclTxtRecords.forEscl(caps, makeAndModel = "AirSpool Scanner")
+        assertEquals("AirSpool Scanner", txt["ty"])
         assertEquals("image/jpeg", txt["pdl"])
         assertEquals("t", txt["rs"])
         assertEquals("2.63", txt["vers"])
@@ -1062,15 +1062,15 @@ class EsclTxtRecordsTest {
 
 - [ ] **Step 4: Run to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.escl.EsclTxtRecordsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.escl.EsclTxtRecordsTest"`
 Expected: FAIL — `EsclTxtRecords` doesn't exist yet.
 
 - [ ] **Step 5: Create `EsclTxtRecords.kt`**
 
 ```kotlin
-package dev.jaspreet.printserver.escl
+package dev.jaspreet.airspool.escl
 
-import dev.jaspreet.printserver.scan.ScannerCapabilities
+import dev.jaspreet.airspool.scan.ScannerCapabilities
 
 /** DNS-SD TXT records for the _uscan._tcp (eSCL) advertisement. */
 object EsclTxtRecords {
@@ -1092,13 +1092,13 @@ further guessing.
 
 - [ ] **Step 6: Run the test to confirm it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.escl.EsclTxtRecordsTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.escl.EsclTxtRecordsTest"`
 Expected: PASS
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/discovery/DiscoveryAdvertiser.kt app/src/main/java/dev/jaspreet/printserver/discovery/NsdAdvertiser.kt app/src/main/java/dev/jaspreet/printserver/escl/EsclTxtRecords.kt app/src/test/java/dev/jaspreet/printserver/escl/EsclTxtRecordsTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/discovery/DiscoveryAdvertiser.kt app/src/main/java/dev/jaspreet/airspool/discovery/NsdAdvertiser.kt app/src/main/java/dev/jaspreet/airspool/escl/EsclTxtRecords.kt app/src/test/java/dev/jaspreet/airspool/escl/EsclTxtRecordsTest.kt
 git commit -m "feat: advertise the scanner over mDNS _uscan._tcp"
 ```
 
@@ -1107,7 +1107,7 @@ git commit -m "feat: advertise the scanner over mDNS _uscan._tcp"
 ### Task 6: Wire into `ServerService`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
 
 This task's exact edit points depend on reading the current, real state of
 `ServerService.kt`'s Tier 2 startup path (the code around where `LocalIppServer` is
@@ -1130,11 +1130,11 @@ Near the existing `private var localIppServer: LocalIppServer? = null` field, ad
     private var localEsclServer: LocalEsclServer? = null
 ```
 
-(with the corresponding import: `import dev.jaspreet.printserver.escl.LocalEsclServer`,
-`import dev.jaspreet.printserver.escl.EsclTxtRecords`,
-`import dev.jaspreet.printserver.scan.ScanPipeline`,
-`import dev.jaspreet.printserver.scan.LedmCapabilities`,
-`import dev.jaspreet.printserver.usb.UsbTransport` — the last one is likely already
+(with the corresponding import: `import dev.jaspreet.airspool.escl.LocalEsclServer`,
+`import dev.jaspreet.airspool.escl.EsclTxtRecords`,
+`import dev.jaspreet.airspool.scan.ScanPipeline`,
+`import dev.jaspreet.airspool.scan.LedmCapabilities`,
+`import dev.jaspreet.airspool.usb.UsbTransport` — the last one is likely already
 imported, check before duplicating).
 
 - [ ] **Step 3: Open the scan transport and start `LocalEsclServer`**
@@ -1202,7 +1202,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt
+git add app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt
 git commit -m "feat: wire LocalEsclServer into ServerService's Tier 2 startup/teardown"
 ```
 

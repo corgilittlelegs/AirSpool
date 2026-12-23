@@ -6,7 +6,7 @@ The main screen (`MainActivity` + `activity_main.xml`) shows only printer name, 
 
 ## Data model
 
-Extend `ServerStatus` in `app/src/main/java/dev/jaspreet/printserver/service/ServerState.kt` with:
+Extend `ServerStatus` in `app/src/main/java/dev/jaspreet/airspool/service/ServerState.kt` with:
 
 ```kotlin
 data class ServerStatus(
@@ -43,7 +43,7 @@ Today, Tier 2's `printerName` comes from a hardcoded `caps.makeAndModel` placeho
 
 ## USB layer changes
 
-`UsbPrinterManager` (`app/src/main/java/dev/jaspreet/printserver/usb/UsbPrinterManager.kt`) gets one new method:
+`UsbPrinterManager` (`app/src/main/java/dev/jaspreet/airspool/usb/UsbPrinterManager.kt`) gets one new method:
 
 ```kotlin
 fun readDeviceId(device: UsbDevice): String?
@@ -51,7 +51,7 @@ fun readDeviceId(device: UsbDevice): String?
 
 Opens (or reuses) the device connection and issues the class-specific `GET_DEVICE_ID` control transfer on the printer interface. Returns the raw IEEE 1284 string (e.g. `MFG:HP;CMD:PCL,PJL,POSTSCRIPT;MDL:DeskJet 2700 series;CLS:PRINTER;`) or `null` if the transfer fails, times out, or the printer doesn't implement it.
 
-New pure-Kotlin file `app/src/main/java/dev/jaspreet/printserver/usb/DeviceId.kt`:
+New pure-Kotlin file `app/src/main/java/dev/jaspreet/airspool/usb/DeviceId.kt`:
 
 ```kotlin
 data class DeviceIdInfo(
@@ -69,7 +69,7 @@ Parses the semicolon-delimited `KEY:value;` format (`MFG`/`MFR` → manufacturer
 
 ## Wiring into `ServerService`
 
-In `startPipeline()` (`app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`), after the existing `usb.hasPermission(device)` check passes and before branching into `startIppPipeline`/`startLegacyPipeline`:
+In `startPipeline()` (`app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`), after the existing `usb.hasPermission(device)` check passes and before branching into `startIppPipeline`/`startLegacyPipeline`:
 
 ```kotlin
 val deviceIdInfo = DeviceId.parse(usb.readDeviceId(device))

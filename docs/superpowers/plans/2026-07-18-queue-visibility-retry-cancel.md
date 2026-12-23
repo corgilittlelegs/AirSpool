@@ -4,7 +4,7 @@
 
 **Goal:** Give the Tier 2 (on-device rendering) print queue a live UI section showing PENDING/PROCESSING jobs, and let the user cancel a queued job or retry a failed one, directly from the app.
 
-**Architecture:** `JobQueue` (already has `cancel()`/`listActive()`) gains `retry()` and `queuePosition()`. A new `QueueState` singleton object mirrors the existing `ActivityLog` pattern (session-scoped `StateFlow`, updated by `ServerService`, read by `MainActivity` without service binding) and also delegates cancel/retry actions into the live `JobQueue`. `PrintServerApp` gets a new `QueueCard` above the existing `ActivityCard`, and `ActivityRow` gets a Retry button for FAILED entries.
+**Architecture:** `JobQueue` (already has `cancel()`/`listActive()`) gains `retry()` and `queuePosition()`. A new `QueueState` singleton object mirrors the existing `ActivityLog` pattern (session-scoped `StateFlow`, updated by `ServerService`, read by `MainActivity` without service binding) and also delegates cancel/retry actions into the live `JobQueue`. `AirSpoolApp` gets a new `QueueCard` above the existing `ActivityCard`, and `ActivityRow` gets a Retry button for FAILED entries.
 
 **Tech Stack:** Kotlin, Jetpack Compose, kotlinx.coroutines StateFlow. No new dependencies.
 
@@ -15,14 +15,14 @@ Spec: `docs/superpowers/specs/2026-07-18-queue-visibility-retry-cancel-design.md
 ### Task 1: `PrintJob` gains `submittedAtMs` and `retryOf`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt`
 
 - [ ] **Step 1: Add the two fields**
 
 Replace the full file contents:
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 import java.io.File
 
@@ -51,7 +51,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 3: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/PrintJob.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/PrintJob.kt
 git commit -m "feat: add submittedAtMs and retryOf to PrintJob"
 ```
 
@@ -60,8 +60,8 @@ git commit -m "feat: add submittedAtMs and retryOf to PrintJob"
 ### Task 2: Retain an ABORTED job's spool file until eviction
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt`
 
 - [ ] **Step 1: Update the existing test to expect retention, not deletion**
 
@@ -86,7 +86,7 @@ In `JobQueueTest.kt`, replace the `render failure aborts the job and deletes the
 
 - [ ] **Step 2: Run it to confirm it fails against current code**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: FAIL — `render failure aborts the job but keeps the spool file for retry` fails on `assertTrue(spool.exists())` (current code deletes it unconditionally).
 
 - [ ] **Step 3: Stop deleting the spool file for ABORTED jobs**
@@ -117,7 +117,7 @@ Replace with:
 
 - [ ] **Step 4: Run the test again to confirm it passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: PASS (all tests in the class)
 
 - [ ] **Step 5: Write a failing test for eviction deleting the retained spool file**
@@ -146,7 +146,7 @@ Add to `JobQueueTest.kt`:
 
 - [ ] **Step 6: Run it to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: FAIL — `evicting a retained ABORTED job deletes its spool file` fails on `assertFalse(firstSpool.exists())` (eviction currently only removes the map entry, never deletes the file — this was previously safe because every terminal job's file was already gone by the time eviction ran).
 
 - [ ] **Step 7: Delete the spool file on eviction**
@@ -184,13 +184,13 @@ Replace with:
 
 - [ ] **Step 8: Run the full test class to confirm everything passes**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 9: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt
 git commit -m "fix: retain ABORTED jobs' spool files until eviction, for retry"
 ```
 
@@ -199,8 +199,8 @@ git commit -m "fix: retain ABORTED jobs' spool files until eviction, for retry"
 ### Task 3: `JobQueue.retry()`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -210,7 +210,7 @@ Add to `JobQueueTest.kt`:
     @Test
     fun `retry copies the original spool bytes into a new file and reruns it`() {
         var failNext = true
-        val pipeline = object : dev.jaspreet.printserver.render.RenderingPipeline {
+        val pipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(document: File, output: File, format: String) {
                 if (failNext) throw IOException("bad pdf")
                 output.writeBytes(document.readBytes())
@@ -274,7 +274,7 @@ Add to `JobQueueTest.kt`:
 
 - [ ] **Step 2: Run to confirm they fail**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: FAIL — `retry` is not a member of `JobQueue` (compile error), confirming the method doesn't exist yet.
 
 - [ ] **Step 3: Implement `retry()`**
@@ -303,13 +303,13 @@ In `JobQueue.kt`, add this method after `cancel()` (which ends around line 127):
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt
 git commit -m "feat: add JobQueue.retry() to resubmit a failed job's spool bytes"
 ```
 
@@ -318,8 +318,8 @@ git commit -m "feat: add JobQueue.retry() to resubmit a failed job's spool bytes
 ### Task 4: `JobQueue.queuePosition()`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -330,7 +330,7 @@ Add to `JobQueueTest.kt`:
     fun `queuePosition ranks PENDING jobs in FIFO order`() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val blockingPipeline = object : dev.jaspreet.printserver.render.RenderingPipeline {
+        val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(document: File, output: File, format: String) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -366,7 +366,7 @@ Add to `JobQueueTest.kt`:
 
 - [ ] **Step 2: Run to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: FAIL — `queuePosition` is not a member of `JobQueue` (compile error).
 
 - [ ] **Step 3: Implement `queuePosition()`**
@@ -388,13 +388,13 @@ In `JobQueue.kt`, add this method right after `retry()`:
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.JobQueueTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.JobQueueTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/printserver/jobs/JobQueueTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/JobQueue.kt app/src/test/java/dev/jaspreet/airspool/jobs/JobQueueTest.kt
 git commit -m "feat: add JobQueue.queuePosition() for FIFO rank of a PENDING job"
 ```
 
@@ -403,8 +403,8 @@ git commit -m "feat: add JobQueue.queuePosition() for FIFO rank of a PENDING job
 ### Task 5: `ActivityEntry` carries the underlying job id
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/activity/ActivityLog.kt`
-- Modify: `app/src/test/java/dev/jaspreet/printserver/activity/ActivityLogTest.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/activity/ActivityLog.kt`
+- Modify: `app/src/test/java/dev/jaspreet/airspool/activity/ActivityLogTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -430,7 +430,7 @@ Add to `ActivityLogTest.kt`:
 
 - [ ] **Step 2: Run to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.activity.ActivityLogTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.activity.ActivityLogTest"`
 Expected: FAIL — `record(...)` has no `jobId` parameter (compile error).
 
 - [ ] **Step 3: Add the field and parameter**
@@ -517,13 +517,13 @@ Replace with:
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.activity.ActivityLogTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.activity.ActivityLogTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/activity/ActivityLog.kt app/src/test/java/dev/jaspreet/printserver/activity/ActivityLogTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/activity/ActivityLog.kt app/src/test/java/dev/jaspreet/airspool/activity/ActivityLogTest.kt
 git commit -m "feat: carry the underlying job id on ActivityEntry"
 ```
 
@@ -532,18 +532,18 @@ git commit -m "feat: carry the underlying job id on ActivityEntry"
 ### Task 6: `QueueEntry` + `QueueState`
 
 **Files:**
-- Create: `app/src/main/java/dev/jaspreet/printserver/jobs/QueueState.kt`
-- Test: `app/src/test/java/dev/jaspreet/printserver/jobs/QueueStateTest.kt`
+- Create: `app/src/main/java/dev/jaspreet/airspool/jobs/QueueState.kt`
+- Test: `app/src/test/java/dev/jaspreet/airspool/jobs/QueueStateTest.kt`
 
 - [ ] **Step 1: Write the failing test**
 
-Create `app/src/test/java/dev/jaspreet/printserver/jobs/QueueStateTest.kt`:
+Create `app/src/test/java/dev/jaspreet/airspool/jobs/QueueStateTest.kt`:
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
-import dev.jaspreet.printserver.render.FakeRenderingPipeline
-import dev.jaspreet.printserver.usb.FakePrinterTransport
+import dev.jaspreet.airspool.render.FakeRenderingPipeline
+import dev.jaspreet.airspool.usb.FakePrinterTransport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -580,7 +580,7 @@ class QueueStateTest {
     fun `refresh reflects the attached queue's active jobs`() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val blockingPipeline = object : dev.jaspreet.printserver.render.RenderingPipeline {
+        val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(document: File, output: File, format: String) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -639,15 +639,15 @@ class QueueStateTest {
 
 - [ ] **Step 2: Run to confirm it fails**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.QueueStateTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.QueueStateTest"`
 Expected: FAIL — `QueueState` doesn't exist (compile error).
 
 - [ ] **Step 3: Implement `QueueEntry` and `QueueState`**
 
-Create `app/src/main/java/dev/jaspreet/printserver/jobs/QueueState.kt`:
+Create `app/src/main/java/dev/jaspreet/airspool/jobs/QueueState.kt`:
 
 ```kotlin
-package dev.jaspreet.printserver.jobs
+package dev.jaspreet.airspool.jobs
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -704,13 +704,13 @@ object QueueState {
 
 - [ ] **Step 4: Run the tests to confirm they pass**
 
-Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.printserver.jobs.QueueStateTest"`
+Run: `./gradlew :app:testDebugUnitTest --tests "dev.jaspreet.airspool.jobs.QueueStateTest"`
 Expected: PASS (all tests)
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/jobs/QueueState.kt app/src/test/java/dev/jaspreet/printserver/jobs/QueueStateTest.kt
+git add app/src/main/java/dev/jaspreet/airspool/jobs/QueueState.kt app/src/test/java/dev/jaspreet/airspool/jobs/QueueStateTest.kt
 git commit -m "feat: add QueueState, a live view of the active print queue"
 ```
 
@@ -719,7 +719,7 @@ git commit -m "feat: add QueueState, a live view of the active print queue"
 ### Task 7: Wire `QueueState` and `jobId` into `ServerService`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt`
 
 No new unit test here — `ServerService` is an Android `Service`, not JVM-testable in this codebase (same as `NativeRenderingPipeline`); this task is verified in Task 10's manual/hardware check.
 
@@ -728,16 +728,16 @@ No new unit test here — `ServerService` is an Android `Service`, not JVM-testa
 In `ServerService.kt`, the import block currently has:
 
 ```kotlin
-import dev.jaspreet.printserver.jobs.JobQueue
-import dev.jaspreet.printserver.jobs.JobState
+import dev.jaspreet.airspool.jobs.JobQueue
+import dev.jaspreet.airspool.jobs.JobState
 ```
 
 Replace with:
 
 ```kotlin
-import dev.jaspreet.printserver.jobs.JobQueue
-import dev.jaspreet.printserver.jobs.JobState
-import dev.jaspreet.printserver.jobs.QueueState
+import dev.jaspreet.airspool.jobs.JobQueue
+import dev.jaspreet.airspool.jobs.JobState
+import dev.jaspreet.airspool.jobs.QueueState
 ```
 
 - [ ] **Step 2: Attach `QueueState` when the queue is built, refresh it on every state change, pass `jobId` to `ActivityLog.record`**
@@ -856,16 +856,16 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/service/ServerService.kt
+git add app/src/main/java/dev/jaspreet/airspool/service/ServerService.kt
 git commit -m "feat: attach QueueState to the running job queue, refresh on job changes"
 ```
 
 ---
 
-### Task 8: `QueueCard` in `PrintServerApp`
+### Task 8: `QueueCard` in `AirSpoolApp`
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`
 
 No JVM unit test — this is Compose UI, verified manually in Task 10.
 
@@ -874,29 +874,29 @@ No JVM unit test — this is Compose UI, verified manually in Task 10.
 The import block currently has:
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityEntry
-import dev.jaspreet.printserver.activity.ActivityStatus
-import dev.jaspreet.printserver.service.ServerStatus
+import dev.jaspreet.airspool.activity.ActivityEntry
+import dev.jaspreet.airspool.activity.ActivityStatus
+import dev.jaspreet.airspool.service.ServerStatus
 ```
 
 Replace with:
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityEntry
-import dev.jaspreet.printserver.activity.ActivityStatus
-import dev.jaspreet.printserver.jobs.JobState
-import dev.jaspreet.printserver.jobs.QueueEntry
-import dev.jaspreet.printserver.service.ServerStatus
+import dev.jaspreet.airspool.activity.ActivityEntry
+import dev.jaspreet.airspool.activity.ActivityStatus
+import dev.jaspreet.airspool.jobs.JobState
+import dev.jaspreet.airspool.jobs.QueueEntry
+import dev.jaspreet.airspool.service.ServerStatus
 ```
 
-- [ ] **Step 2: Add `queueEntries` and `onCancelJob` params to `PrintServerApp`**
+- [ ] **Step 2: Add `queueEntries` and `onCancelJob` params to `AirSpoolApp`**
 
 The function signature currently reads:
 
 ```kotlin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PrintServerApp(
+fun AirSpoolApp(
     status: ServerStatus,
     activityEntries: List<ActivityEntry>,
     onStartServerClick: () -> Unit,
@@ -910,7 +910,7 @@ Replace with:
 ```kotlin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PrintServerApp(
+fun AirSpoolApp(
     status: ServerStatus,
     activityEntries: List<ActivityEntry>,
     queueEntries: List<QueueEntry>,
@@ -1031,7 +1031,7 @@ Expected: BUILD SUCCESSFUL (will still fail at this point because `ActivityCard`
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt
+git add app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt
 git commit -m "feat: add QueueCard showing live PENDING/PROCESSING jobs"
 ```
 
@@ -1040,7 +1040,7 @@ git commit -m "feat: add QueueCard showing live PENDING/PROCESSING jobs"
 ### Task 9: Retry button on failed `ActivityRow` entries
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt`
 
 - [ ] **Step 1: Add `onRetry` param to `ActivityCard` and `ActivityRow`**
 
@@ -1332,7 +1332,7 @@ Expected: BUILD SUCCESSFUL
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/ui/PrintServerApp.kt
+git add app/src/main/java/dev/jaspreet/airspool/ui/AirSpoolApp.kt
 git commit -m "feat: add Retry button to failed activity-feed entries"
 ```
 
@@ -1341,19 +1341,19 @@ git commit -m "feat: add Retry button to failed activity-feed entries"
 ### Task 10: Wire `MainActivity` and verify end-to-end
 
 **Files:**
-- Modify: `app/src/main/java/dev/jaspreet/printserver/MainActivity.kt`
+- Modify: `app/src/main/java/dev/jaspreet/airspool/MainActivity.kt`
 
 - [ ] **Step 1: Collect `QueueState.entries` and pass callbacks**
 
 `MainActivity.kt`'s imports and `onCreate` currently read:
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityLog
-import dev.jaspreet.printserver.service.ServerService
-import dev.jaspreet.printserver.service.ServerState
-import dev.jaspreet.printserver.ui.PrintServerApp
-import dev.jaspreet.printserver.ui.theme.PrintServerTheme
-import dev.jaspreet.printserver.usb.UsbPrinterManager
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.service.ServerService
+import dev.jaspreet.airspool.service.ServerState
+import dev.jaspreet.airspool.ui.AirSpoolApp
+import dev.jaspreet.airspool.ui.theme.AirSpoolTheme
+import dev.jaspreet.airspool.usb.UsbPrinterManager
 ```
 
 and
@@ -1363,8 +1363,8 @@ and
             val status by ServerState.status.collectAsStateWithLifecycle()
             val activityEntries by ActivityLog.entries.collectAsStateWithLifecycle()
 
-            PrintServerTheme {
-                PrintServerApp(
+            AirSpoolTheme {
+                AirSpoolApp(
                     status = status,
                     activityEntries = activityEntries,
                     onStartServerClick = { startServerIfPermitted() },
@@ -1378,13 +1378,13 @@ and
 Replace the import block with:
 
 ```kotlin
-import dev.jaspreet.printserver.activity.ActivityLog
-import dev.jaspreet.printserver.jobs.QueueState
-import dev.jaspreet.printserver.service.ServerService
-import dev.jaspreet.printserver.service.ServerState
-import dev.jaspreet.printserver.ui.PrintServerApp
-import dev.jaspreet.printserver.ui.theme.PrintServerTheme
-import dev.jaspreet.printserver.usb.UsbPrinterManager
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.jobs.QueueState
+import dev.jaspreet.airspool.service.ServerService
+import dev.jaspreet.airspool.service.ServerState
+import dev.jaspreet.airspool.ui.AirSpoolApp
+import dev.jaspreet.airspool.ui.theme.AirSpoolTheme
+import dev.jaspreet.airspool.usb.UsbPrinterManager
 ```
 
 Replace the `setContent` block with:
@@ -1395,8 +1395,8 @@ Replace the `setContent` block with:
             val activityEntries by ActivityLog.entries.collectAsStateWithLifecycle()
             val queueEntries by QueueState.entries.collectAsStateWithLifecycle()
 
-            PrintServerTheme {
-                PrintServerApp(
+            AirSpoolTheme {
+                AirSpoolApp(
                     status = status,
                     activityEntries = activityEntries,
                     queueEntries = queueEntries,
@@ -1427,7 +1427,7 @@ Expected: BUILD SUCCESSFUL, all tests pass (including the new `JobQueueTest`, `A
 - [ ] **Step 4: Commit**
 
 ```bash
-git add app/src/main/java/dev/jaspreet/printserver/MainActivity.kt
+git add app/src/main/java/dev/jaspreet/airspool/MainActivity.kt
 git commit -m "feat: wire queue visibility and retry/cancel into MainActivity"
 ```
 

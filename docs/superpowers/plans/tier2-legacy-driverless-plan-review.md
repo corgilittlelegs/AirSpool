@@ -1,6 +1,6 @@
 # Tier-2 Legacy Driverless Printing Plan Review
 
-Source plan: `/Users/jaspreet/Documents/Personal/PrintServer/docs/superpowers/plans/2026-07-16-tier2-legacy-driverless.md`
+Source plan: `/Users/jaspreet/Documents/Personal/AirSpool/docs/superpowers/plans/2026-07-16-tier2-legacy-driverless.md`
 
 Review date: 2026-07-16
 

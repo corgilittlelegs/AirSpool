@@ -37,7 +37,7 @@ Two job-template attributes, both real options the bundled PPD
 
 ## Design
 
-### New enums (`app/src/main/java/dev/jaspreet/printserver/jobs/`)
+### New enums (`app/src/main/java/dev/jaspreet/airspool/jobs/`)
 
 ```kotlin
 enum class PrintQuality { DRAFT, NORMAL, HIGH }   // → PPD FastDraft/Normal/Best

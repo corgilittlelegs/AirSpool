@@ -29,7 +29,7 @@ static int gs_stderr_cb(void *caller_handle, const char *str, int len) {
  * Ghostscript is not reentrant: callers must serialize (JobQueue does).
  */
 JNIEXPORT jint JNICALL
-Java_dev_jaspreet_printserver_render_GhostscriptNative_run(JNIEnv *env, jobject thiz, jobjectArray jargs) {
+Java_dev_jaspreet_airspool_render_GhostscriptNative_run(JNIEnv *env, jobject thiz, jobjectArray jargs) {
     if (!jargs) { LOGE("NULL jargs passed to GhostscriptNative.run"); return -100; }
     int argc = (*env)->GetArrayLength(env, jargs);
     if (argc <= 0) { LOGE("Invalid argc=%d passed to GhostscriptNative.run", argc); return -100; }

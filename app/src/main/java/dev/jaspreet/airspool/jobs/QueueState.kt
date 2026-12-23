@@ -1,0 +1,65 @@
+package dev.jaspreet.airspool.jobs
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class QueueEntry(
+    val id: Int,
+    val name: String,
+    val state: JobState,          // PENDING, SPOOLING, or PROCESSING — listActive() never returns terminal jobs
+    val submittedAtMs: Long,
+    val sizeBytes: Long,
+    val position: Int?,           // 1-based rank among PENDING jobs; null for PROCESSING
+)
+
+/**
+ * Session-scoped live view of a JobQueue's active (PENDING/PROCESSING) jobs, plus
+ * cancel/retry action delegation. Mirrors ActivityLog's singleton-StateFlow pattern —
+ * MainActivity isn't bound to ServerService (onBind returns null), so a global object
+ * is how UI reaches whichever JobQueue instance is currently running.
+ */
+object QueueState {
+    private val _entries = MutableStateFlow<List<QueueEntry>>(emptyList())
+    val entries: StateFlow<List<QueueEntry>> = _entries.asStateFlow()
+
+    private val _retryableIds = MutableStateFlow<Set<Int>>(emptySet())
+    val retryableIds: StateFlow<Set<Int>> = _retryableIds.asStateFlow()
+
+    @Volatile private var queue: JobQueue? = null
+
+    fun attach(jobQueue: JobQueue) {
+        queue = jobQueue
+        refresh()
+    }
+
+    fun detach() {
+        queue = null
+        _entries.value = emptyList()
+        _retryableIds.value = emptySet()
+    }
+
+    /** Recomputes the visible snapshot from the attached queue's current active jobs
+     *  and retryable ABORTED jobs (side-effect-free for Compose). */
+    fun refresh() {
+        val q = queue ?: return
+        _entries.value = q.listActive().sortedBy { it.id }.map { job ->
+            QueueEntry(
+                id = job.id,
+                name = job.name,
+                state = job.state,
+                submittedAtMs = job.submittedAtMs,
+                sizeBytes = if (job.spooledBytes > 0L) job.spooledBytes else job.spoolFile.length(),
+                position = q.queuePosition(job.id),
+            )
+        }
+        _retryableIds.value = q.retryableJobIds()
+    }
+
+    fun cancel(id: Int): Boolean = queue?.cancel(id) ?: false
+
+    fun retry(id: Int): Int? = queue?.retry(id)
+
+    /** True if [id] currently refers to a retryable ABORTED job (no disk/expiry side effects). */
+    fun isRetryable(id: Int): Boolean = queue?.isRetryable(id) ?: false
+}

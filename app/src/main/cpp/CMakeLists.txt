@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(printserver_native C CXX)
+project(airspool_native C CXX)
 
 # 16KB-page-size devices (Android 15+) require ELF LOAD segments aligned to
 # 16KB; the NDK's default linker output is 4KB-aligned. Applies to gsjni and
