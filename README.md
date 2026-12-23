@@ -1,4 +1,4 @@
-# PrintServer 🖨️📱
+# AirSpool 🖨️📱
 
 [![Android](https://img.shields.io/badge/Platform-Android_8.0%2B_%28API_26%2B%29-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin_2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -6,7 +6,7 @@
 [![NDK](https://img.shields.io/badge/Native-NDK_%2F_CMake_arm64--v8a-00599C?style=flat-square&logo=cplusplus&logoColor=white)](https://developer.android.com/ndk)
 [![License](https://img.shields.io/badge/License-GPL--2.0-blue.svg?style=flat-square)](LICENSE)
 
-**PrintServer** turns any Android device connected to a USB printer into a driverless network print & scan server. It broadcasts standard **mDNS (Bonjour)** services over your local Wi-Fi network, allowing macOS, iOS, Windows, Linux, and Android clients to discover the printer and print or scan seamlessly with **zero driver installation**—matching native AirPrint, IPP-Everywhere, and eSCL AirScan capabilities.
+**AirSpool** turns any Android device connected to a USB printer into a driverless network print & scan server. It broadcasts standard **mDNS (Bonjour)** services over your local Wi-Fi network, allowing macOS, iOS, Windows, Linux, and Android clients to discover the printer and print or scan seamlessly with **zero driver installation**—matching native AirPrint, IPP-Everywhere, and eSCL AirScan capabilities.
 
 ---
 
@@ -137,7 +137,7 @@ Before compiling Tier 2 native binaries for the first time, run the automated se
 ## 🔌 Hardware Setup Guide
 
 1. Connect your printer to your Android device using a **USB-OTG adapter**.
-2. Launch **PrintServer** and grant USB access when prompted.
+2. Launch **AirSpool** and grant USB access when prompted.
 3. Connect your Android device to your local **Wi-Fi network**.
 4. Tap **Start Server**.
 5. On your Mac, iOS device, PC, or Android phone, open the system print/scan dialog:
@@ -159,7 +159,7 @@ The project includes both JVM unit test suites and hardware verification tools:
 
 ## 📜 Open Source Licenses & Acknowledgments
 
-PrintServer incorporates cross-compiled open-source components for on-device PDF rasterization:
+AirSpool incorporates cross-compiled open-source components for on-device PDF rasterization:
 
 - **[HP JIPP Core](https://github.com/HP/jipp)**: Apache-2.0 License.
 - **[Ghostscript](https://ghostscript.com)**: AGPLv3 License.

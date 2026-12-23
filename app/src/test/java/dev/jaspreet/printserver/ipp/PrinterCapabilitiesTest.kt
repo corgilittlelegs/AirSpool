@@ -31,7 +31,7 @@ class PrinterCapabilitiesTest {
     @Test
     fun `reports required identity and state attributes`() {
         val group = caps.asPrinterAttributes()
-        assertEquals("PrintServer Bridge", group.getValue(Types.printerMakeAndModel)!!.value)
+        assertEquals("AirSpool Bridge", group.getValue(Types.printerMakeAndModel)!!.value)
         assertEquals(true, group.getValue(Types.colorSupported))
         assertTrue(group.getValues(Types.ippVersionsSupported).contains("2.0"))
         assertTrue(group.getValues(Types.operationsSupported).isNotEmpty())

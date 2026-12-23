@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PrintServer"
+rootProject.name = "AirSpool"
 include(":app")

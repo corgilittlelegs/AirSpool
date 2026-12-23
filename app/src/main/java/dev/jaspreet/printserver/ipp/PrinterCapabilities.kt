@@ -162,7 +162,7 @@ class PrinterCapabilities(
         // printer-make-and-model can steer macOS's driver picker toward reconciling against
         // Apple's bundled HP driver database instead of trusting the IPP-Everywhere
         // self-declaration.
-        private const val BRIDGE_MAKE_AND_MODEL = "PrintServer Bridge"
+        private const val BRIDGE_MAKE_AND_MODEL = "AirSpool Bridge"
 
         // PWG media size name -> (width, height) in hundredths of a millimeter, as required by
         // IPP's media-col-database/media-col-default. Grows as profiles declare new media sizes.
