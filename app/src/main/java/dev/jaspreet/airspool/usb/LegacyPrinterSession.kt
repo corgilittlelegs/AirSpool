@@ -90,6 +90,33 @@ class LegacyPrinterSession(
         }
     }
 
+    /**
+     * Same fair lock and timeout as [tryWriteExclusive], without invoking [transportProvider].
+     * Used when closing any currently-open transport (e.g. scan handoff or service teardown) so
+     * we never open a brand-new USB connection just to close it (which also crashes if USB
+     * permission was revoked or the cable was unplugged).
+     */
+    fun <T> tryRunExclusive(ownerLabel: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS, block: () -> T): T? {
+        val acquired = try {
+            lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (!acquired) {
+            Log.w(
+                TAG,
+                "$ownerLabel: legacy printer transport busy — could not acquire lock within ${timeoutMs}ms",
+            )
+            return null
+        }
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
     /** Read-only, non-acquiring peek at whether another thread is already queued for the
      *  lock. Exposed at internal visibility purely so tests can synchronize on "the other
      *  caller has genuinely enqueued" before asserting fairness ordering — production code

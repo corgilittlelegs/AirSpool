@@ -16,6 +16,9 @@ class PrintJob(
 ) {
     @Volatile var state: JobState = JobState.PENDING
     @Volatile var stateReason: String = "none"
+    @Volatile var stateMessage: String? = null
+    @Volatile var totalPages: Int? = null
+    @Volatile var completedPages: Int = 0
     val submittedAtMs: Long = System.currentTimeMillis()
     /** Non-zero only for a Create-Job reservation that has not begun receiving bytes. */
     @Volatile var reservationExpiresAtMs: Long = 0L

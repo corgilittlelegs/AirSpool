@@ -16,9 +16,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Private `:renderer` process. It owns native libraries but no network or USB resources. */
 class RendererProcessService : Service() {
     private val rendering = AtomicBoolean(false)
+    @Volatile private var currentCompletedPages = 0
+    @Volatile private var currentTotalPages = 0
+    @Volatile private var currentProgressMessage = ""
 
     private val binder = object : IRendererService.Stub() {
         override fun getRendererPid(): Int = Process.myPid()
+        override fun getCompletedPages(): Int = currentCompletedPages
+        override fun getTotalPages(): Int = currentTotalPages
+        override fun getProgressMessage(): String = currentProgressMessage
 
         override fun render(
             inputPath: String,
@@ -30,6 +36,9 @@ class RendererProcessService : Service() {
             media: String,
         ): String {
             if (!rendering.compareAndSet(false, true)) return "Renderer is already busy"
+            currentCompletedPages = 0
+            currentTotalPages = 0
+            currentProgressMessage = "Rendering"
             return try {
                 validateText(documentFormat, "document format")
                 validateText(quality, "quality")
@@ -63,12 +72,20 @@ class RendererProcessService : Service() {
                         ppdPath = ppd.absolutePath,
                         profileId = profile.id,
                         limits = RenderingLimits.forDirectory(cacheDir),
+                        onProgress = { completed, total, message ->
+                            currentCompletedPages = completed
+                            currentTotalPages = total
+                            currentProgressMessage = message
+                        },
                     ).render(input, output, documentFormat, resolvedQuality, resolvedColorMode, resolvedMedia)
                 }
                 ""
             } catch (e: Exception) {
                 (e.message ?: e.javaClass.simpleName).take(MAX_ERROR_LENGTH)
             } finally {
+                currentCompletedPages = 0
+                currentTotalPages = 0
+                currentProgressMessage = ""
                 rendering.set(false)
             }
         }

@@ -22,7 +22,7 @@ class RendererProcessPipeline(
     private val profileId: String,
     private val bindTimeoutMs: Long = 10_000L,
     private val terminationTimeoutMs: Long = 5_000L,
-) : RecoverableRenderingPipeline {
+) : RecoverableRenderingPipeline, RenderProgressProvider {
     private val appContext = context.applicationContext
     private val lock = Any()
     private val activeRendererPid = AtomicInteger(0)
@@ -67,6 +67,22 @@ class RendererProcessPipeline(
             throw IOException("Renderer process died", e)
         } finally {
             activeRendererPid.compareAndSet(pid, 0)
+        }
+    }
+
+    override fun currentProgress(): RenderProgress? {
+        val remote = synchronized(lock) { binding?.service } ?: return null
+        return try {
+            val message = remote.progressMessage ?: ""
+            val completed = remote.completedPages
+            val total = remote.totalPages
+            if (message.isEmpty() && completed == 0 && total == 0) {
+                null
+            } else {
+                RenderProgress(completed, total, message)
+            }
+        } catch (_: RemoteException) {
+            null
         }
     }
 

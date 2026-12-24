@@ -79,6 +79,8 @@ class ServerService : Service() {
     @Volatile private var startupThread: Thread? = null
     @Volatile private var preserveStatusOnDestroy = false
     @Volatile private var servedDeviceId: Int? = null
+    private val supplyRefreshInFlight = AtomicBoolean(false)
+    @Volatile private var lastSupplyRefreshAtMs = 0L
 
     private val detachReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -278,8 +280,15 @@ class ServerService : Service() {
         val legacySession = LegacyPrinterSession { legacyTransportFor(usb, device) }.also { this.legacySession = it }
         val queue = JobQueue(
             pipeline, legacySession,
+            pageCountProvider = { job ->
+                if (job.format == "application/pdf") {
+                    dev.jaspreet.airspool.render.NativeRenderingPipeline.countPdfPages(job.spoolFile)
+                } else {
+                    1
+                }
+            },
             timeoutForJob = { job ->
-                val pages = if (job.format == "application/pdf") {
+                val pages = job.totalPages ?: if (job.format == "application/pdf") {
                     dev.jaspreet.airspool.render.NativeRenderingPipeline.countPdfPages(job.spoolFile)
                 } else {
                     1
@@ -300,6 +309,9 @@ class ServerService : Service() {
                     job.state == dev.jaspreet.airspool.jobs.JobState.CANCELED
                 ) {
                     if (wakeLockedJobs.remove(job.id)) releaseWakeLock()
+                    if (job.state == dev.jaspreet.airspool.jobs.JobState.COMPLETED) {
+                        scheduleSupplyRefresh(usb, device)
+                    }
                 }
                 val status = job.state.toActivityStatus()
                 // computeIfAbsent (not getOrPut — that's a plain get-then-put on a
@@ -332,6 +344,7 @@ class ServerService : Service() {
             java.net.URI.create("ipp://${bindAddr.hostAddress}:$IPP_PORT/ipp/print"),
         )
         val supplyResult = querySupplyStatusWithRetry(usb, device)
+        lastSupplyRefreshAtMs = System.currentTimeMillis()
         if (isShuttingDown()) {
             stopPipeline()
             return
@@ -397,7 +410,7 @@ class ServerService : Service() {
                         }
                         var transientBusy = false
                         try {
-                            val closed = legacySession.tryWriteExclusive(
+                            val closed = legacySession.tryRunExclusive(
                                 "scan", LegacyPrinterSession.DEFAULT_TIMEOUT_MS,
                             ) { closeLegacyTransportForScan() }
                             if (closed == null) {
@@ -541,8 +554,30 @@ class ServerService : Service() {
             ?: throw java.io.IOException("Printer interface no longer available"))
             .also { legacyTransport = it }
 
+    private fun scheduleSupplyRefresh(
+        usb: UsbPrinterManager,
+        device: android.hardware.usb.UsbDevice,
+    ) {
+        if (isShuttingDown()) return
+        val now = System.currentTimeMillis()
+        if (now - lastSupplyRefreshAtMs < SUPPLY_REFRESH_MIN_INTERVAL_MS) return
+        if (!supplyRefreshInFlight.compareAndSet(false, true)) return
+        thread(name = "supply-refresh") {
+            try {
+                if (isShuttingDown() || ServerState.status.value.scanState == ScanState.SCANNING) return@thread
+                val result = querySupplyStatusWithRetry(usb, device)
+                lastSupplyRefreshAtMs = System.currentTimeMillis()
+                if (!isShuttingDown() && result.status != null) {
+                    update { it.copy(supplyStatus = result.status, supplyFailureReason = null) }
+                }
+            } finally {
+                supplyRefreshInFlight.set(false)
+            }
+        }
+    }
+
     private fun closeLegacyTransportForScan() {
-        legacyTransport?.close()
+        runCatching { legacyTransport?.close() }
         legacyTransport = null
     }
 
@@ -802,10 +837,10 @@ class ServerService : Service() {
         val session = legacySession
         legacySession = null
         if (session == null) {
-            legacyTransport?.close(); legacyTransport = null
+            closeLegacyTransportForScan()
             return
         }
-        val closed = session.tryWriteExclusive("teardown", LegacyPrinterSession.DEFAULT_TIMEOUT_MS) {
+        val closed = session.tryRunExclusive("teardown", LegacyPrinterSession.DEFAULT_TIMEOUT_MS) {
             closeLegacyTransportForScan()
         }
         if (closed == null) {
@@ -883,6 +918,7 @@ class ServerService : Service() {
         const val ESCL_PORT = 8632
         private const val RETRY_ATTEMPTS = 4
         private const val SUPPLY_RETRY_ATTEMPTS = 2
+        private const val SUPPLY_REFRESH_MIN_INTERVAL_MS = 15_000L
         private const val RETRY_DELAY_MS = 400L
         private const val SCAN_RETRY_ATTEMPTS = 3
         private const val SCAN_RETRY_DELAY_MS = 5000L // HPLIP's own guidance: "retry after a few seconds"

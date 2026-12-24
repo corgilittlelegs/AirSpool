@@ -10,6 +10,7 @@ import com.hp.jipp.encoding.IppPacket
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.JobState as IppJobState
 import com.hp.jipp.model.Operation
+import com.hp.jipp.model.PrinterState
 import com.hp.jipp.model.Status
 import com.hp.jipp.model.Types
 import dev.jaspreet.airspool.http.BodyReader
@@ -22,6 +23,7 @@ import dev.jaspreet.airspool.jobs.ColorMode
 import dev.jaspreet.airspool.jobs.JobQueue
 import dev.jaspreet.airspool.jobs.JobQueueCapacityException
 import dev.jaspreet.airspool.jobs.JobState
+import dev.jaspreet.airspool.jobs.PrintJob
 import dev.jaspreet.airspool.jobs.PrintQuality
 import dev.jaspreet.airspool.profile.MediaSizes
 import dev.jaspreet.airspool.render.RenderingLimits
@@ -212,8 +214,14 @@ class LocalIppServer(
     }
 
     private fun getPrinterAttributes(request: IppPacket): IppPacket {
-        val full = capabilities.asPrinterAttributes()
-            .plus(listOf(Types.queuedJobCount.of(jobQueue.listActive().size)))
+        val activeJobs = jobQueue.listActive()
+        val liveState = if (activeJobs.any { it.state == JobState.PROCESSING }) {
+            PrinterState.processing
+        } else {
+            PrinterState.idle
+        }
+        val full = capabilities.asPrinterAttributes(liveState)
+            .plus(listOf(Types.queuedJobCount.of(activeJobs.size)))
             .plus(IppMarkerAttributes.from(supplyStatusProvider()))
         val requested = request[Tag.operationAttributes]?.getValues(Types.requestedAttributes)
         val filtered = if (requested.isNullOrEmpty() || requested.contains("all")) {
@@ -374,26 +382,12 @@ class LocalIppServer(
         return IppPacket(
             Status.successfulOk, request.requestId,
             operationGroup(),
-            groupOf(
-                Tag.jobAttributes,
-                Types.jobId.of(job.id),
-                Types.jobUri.of(capabilities.printerUri.resolve("job/${job.id}")),
-                Types.jobState.of(ippState(job.state)),
-                Types.jobStateReasons.of(job.stateReason),
-            ),
+            jobAttributesGroup(job),
         )
     }
 
     private fun getJobs(request: IppPacket, clientAddress: String?): IppPacket {
-        val jobGroups = jobQueue.listActiveForClient(clientAddress).map { job ->
-            groupOf(
-                Tag.jobAttributes,
-                Types.jobId.of(job.id),
-                Types.jobUri.of(capabilities.printerUri.resolve("job/${job.id}")),
-                Types.jobState.of(ippState(job.state)),
-                Types.jobStateReasons.of(job.stateReason),
-            )
-        }
+        val jobGroups = jobQueue.listActiveForClient(clientAddress).map(::jobAttributesGroup)
         return IppPacket(Status.successfulOk, request.requestId, *(listOf(operationGroup()) + jobGroups).toTypedArray())
     }
 
@@ -410,14 +404,26 @@ class LocalIppServer(
         return IppPacket(
             Status.successfulOk, request.requestId,
             operationGroup(),
-            groupOf(
-                Tag.jobAttributes,
-                Types.jobId.of(job.id),
-                Types.jobUri.of(capabilities.printerUri.resolve("job/${job.id}")),
-                Types.jobState.of(ippState(job.state)),
-                Types.jobStateReasons.of(job.stateReason),
-            ),
+            jobAttributesGroup(job),
         )
+    }
+
+    private fun jobAttributesGroup(job: PrintJob): AttributeGroup {
+        val attrs = buildList {
+            add(Types.jobId.of(job.id))
+            add(Types.jobUri.of(capabilities.printerUri.resolve("job/${job.id}")))
+            add(Types.jobState.of(ippState(job.state)))
+            add(Types.jobStateReasons.of(job.stateReason))
+            job.totalPages?.let { total -> add(Types.jobImpressions.of(total)) }
+            if (job.totalPages != null || job.completedPages > 0) {
+                add(Types.jobImpressionsCompleted.of(job.completedPages))
+                add(Types.jobMediaSheetsCompleted.of(job.completedPages))
+            }
+            job.stateMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                add(Types.jobStateMessage.of(msg))
+            }
+        }
+        return AttributeGroup.groupOf(Tag.jobAttributes, attrs)
     }
 
     private fun cancelJob(request: IppPacket, clientAddress: String?): IppPacket {

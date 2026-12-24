@@ -13,6 +13,7 @@ import com.hp.jipp.model.MediaColDatabase
 import com.hp.jipp.model.Operation
 import com.hp.jipp.model.Orientation
 import com.hp.jipp.model.PrintQuality
+import com.hp.jipp.model.PrinterState
 import com.hp.jipp.model.Types
 import dev.jaspreet.airspool.profile.MediaSizeSpec
 import dev.jaspreet.airspool.profile.MediaSizes
@@ -51,7 +52,7 @@ class PrinterCapabilities(
 
     private val createdAtNanos = System.nanoTime()
 
-    fun asPrinterAttributes(): AttributeGroup = groupOf(
+    fun asPrinterAttributes(printerState: PrinterState = PrinterState.idle): AttributeGroup = groupOf(
         Tag.printerAttributes,
         Types.printerUriSupported.of(printerUri),
         // RFC 2911 group-1 mandatory Printer attributes that IPP-Everywhere
@@ -63,7 +64,7 @@ class PrinterCapabilities(
         Types.printerUpTime.of(((System.nanoTime() - createdAtNanos) / 1_000_000_000L).toInt().coerceAtLeast(1)),
         Types.printerName.of(makeAndModel),
         Types.printerMakeAndModel.of(makeAndModel),
-        Types.printerState.of(com.hp.jipp.model.PrinterState.idle),
+        Types.printerState.of(printerState),
         Types.printerStateReasons.of("none"),
         Types.printerIsAcceptingJobs.of(true),
         Types.printerUuid.of(URI.create("urn:uuid:$uuid")),

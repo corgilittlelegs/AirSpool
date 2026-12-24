@@ -162,7 +162,13 @@ class JobQueueTest {
         queue = q
         q.submit(pdf(), "test-doc", clientAddress = "192.168.1.42")
         assertTrue(done.await(5, TimeUnit.SECONDS))
-        assertEquals(listOf(JobState.PENDING, JobState.PROCESSING, JobState.COMPLETED), states)
+        // Progress updates (e.g. "Sending to printer") may emit multiple PROCESSING callbacks;
+        // collapse consecutive identical states to verify the exact lifecycle sequence.
+        val distinctSequence = states.fold(mutableListOf<JobState>()) { acc, state ->
+            if (acc.lastOrNull() != state) acc += state
+            acc
+        }
+        assertEquals(listOf(JobState.PENDING, JobState.PROCESSING, JobState.COMPLETED), distinctSequence)
     }
 
     @Test

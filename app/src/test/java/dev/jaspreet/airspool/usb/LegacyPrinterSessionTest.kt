@@ -160,6 +160,18 @@ class LegacyPrinterSessionTest {
     }
 
     @Test
+    fun `tryRunExclusive never invokes transportProvider even when lock is free`() {
+        val openCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val session = LegacyPrinterSession {
+            openCalls.incrementAndGet()
+            throw java.io.IOException("openDevice failed")
+        }
+        val result = session.tryRunExclusive("teardown", timeoutMs = 1_000) { "closed" }
+        assertEquals("closed", result)
+        assertEquals(0, openCalls.get())
+    }
+
+    @Test
     fun `writeExclusive waits for the lock instead of failing when it is briefly held`() {
         val transport = RecordingTransport()
         val session = LegacyPrinterSession { transport }

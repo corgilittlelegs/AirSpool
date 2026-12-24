@@ -24,6 +24,7 @@ class NativeRenderingPipeline(
      *  callers/tests that don't have a profile in scope don't need to change. */
     private val profileId: String? = null,
     private val limits: RenderingLimits = RenderingLimits.forDirectory(workDir),
+    private val onProgress: (completedPages: Int, totalPages: Int, message: String) -> Unit = { _, _, _ -> },
 ) : RenderingPipeline {
 
     companion object {
@@ -92,6 +93,7 @@ class NativeRenderingPipeline(
         raster: File, output: File, options: String,
         format: String, quality: PrintQuality, colorMode: ColorMode,
     ) {
+        onProgress(0, 1, "Encoding raster")
         val code = HpcupsNative.encodeRasterGuarded(
             raster.absolutePath,
             ppdPath,
@@ -101,6 +103,7 @@ class NativeRenderingPipeline(
         )
         checkResult(code, format, quality, colorMode)
         checkEncodedSize(output.length())
+        onProgress(1, 1, "Encoded raster")
     }
 
     private fun renderJpeg(
@@ -144,9 +147,11 @@ class NativeRenderingPipeline(
                     rgb[i++] = (pixel and 0xFF).toByte()
                 }
             }
+            onProgress(0, 1, "Encoding image")
             val code = HpcupsNative.encodeGuarded(rgb, width, height, dpi, ppdPath, output.absolutePath, options)
             checkResult(code, format, quality, colorMode)
             checkEncodedSize(output.length())
+            onProgress(1, 1, "Encoded image")
         } finally {
             bitmap.recycle()
         }
@@ -169,6 +174,7 @@ class NativeRenderingPipeline(
                     var encodedBytes = 0L
                     for (pageNumber in 1..pageCount) {
                         ensureStorageAvailable(pageDir, "render page $pageNumber")
+                        onProgress(pageNumber - 1, pageCount, "Rendering page $pageNumber of $pageCount")
                         val pageFile = File(pageDir, "page-%03d.ppm".format(pageNumber))
                         val pageOut = File(pageDir, "page-%03d.pcl".format(pageNumber))
                         try {
@@ -180,6 +186,7 @@ class NativeRenderingPipeline(
                                 pageFile, pageOut, out, dpi, options,
                                 format, quality, colorMode, encodedBytes,
                             )
+                            onProgress(pageNumber, pageCount, "Rendered page $pageNumber of $pageCount")
                         } finally {
                             // Free scratch space immediately so peak usage stays at ~1 page
                             // regardless of how many pages the PDF contains.

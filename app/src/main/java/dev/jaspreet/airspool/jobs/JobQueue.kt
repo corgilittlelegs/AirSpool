@@ -2,6 +2,7 @@ package dev.jaspreet.airspool.jobs
 
 import android.util.Log
 import dev.jaspreet.airspool.render.RecoverableRenderingPipeline
+import dev.jaspreet.airspool.render.RenderProgressProvider
 import dev.jaspreet.airspool.render.RenderingPipeline
 import dev.jaspreet.airspool.usb.LegacyPrinterSession
 import java.io.File
@@ -32,6 +33,8 @@ class JobQueue(
     /** Optional per-job timeout override so long multi-page documents scale adaptively
      *  while a hung single-page render still aborts promptly. */
     private val timeoutForJob: (PrintJob) -> Long = { renderTimeoutMs },
+    /** Optional page-count resolver invoked once when a job begins processing. */
+    private val pageCountProvider: (PrintJob) -> Int? = { null },
     /** Called at most once if a render hangs past [renderTimeoutMs] and the pipeline cannot
      *  prove that its native renderer was terminated. Recoverable out-of-process renderers
      *  keep the queue usable after killing their disposable worker process. */
@@ -231,6 +234,7 @@ class JobQueue(
             true
         }
         if (canceled) {
+            job.stateMessage = "Canceled"
             onJobStateChanged(job)
             job.spoolFile.delete()
         }
@@ -365,12 +369,15 @@ class JobQueue(
         synchronized(job) {
             if (job.state == JobState.CANCELED) return
             job.state = JobState.PROCESSING
+            job.stateMessage = "Rendering"
         }
+        job.totalPages = runCatching { pageCountProvider(job) }.getOrNull()
         onJobStateChanged(job)
         val spoolParent = job.spoolFile.parentFile
         if (spoolParent == null) {
             synchronized(job) {
                 job.stateReason = "document-format-error"
+                job.stateMessage = "document-format-error"
                 job.state = JobState.ABORTED
             }
             onJobStateChanged(job)
@@ -384,7 +391,7 @@ class JobQueue(
                 pipeline.render(job.spoolFile, rendered, job.format, job.quality, job.colorMode, job.media)
             }
             try {
-                future.get(timeoutForJob(job), TimeUnit.MILLISECONDS)
+                awaitRenderWithProgress(job, future, timeoutForJob(job))
             } catch (e: TimeoutException) {
                 // Kill the disposable renderer before interrupting the Binder caller. The
                 // caller's finally block clears its active PID, so reversing this order can
@@ -398,6 +405,7 @@ class JobQueue(
                 future.cancel(true)
                 synchronized(job) {
                     job.stateReason = "render-timeout"
+                    job.stateMessage = "render-timeout"
                     job.state = JobState.ABORTED
                 }
                 if (recovered) {
@@ -410,12 +418,17 @@ class JobQueue(
                 }
                 return
             }
+            job.stateMessage = "Sending to printer"
+            onJobStateChanged(job)
             writeToUsb(rendered)
+            job.totalPages?.let { job.completedPages = it }
+            job.stateMessage = "Completed"
             job.state = JobState.COMPLETED
         } catch (e: Exception) {
             Log.e(TAG, "Job ${job.id} (${job.name}) failed", e)
             synchronized(job) {
                 job.stateReason = "document-format-error"
+                job.stateMessage = e.message?.take(256) ?: "document-format-error"
                 job.state = JobState.ABORTED
             }
         } finally {
@@ -425,6 +438,43 @@ class JobQueue(
             rendered.delete()
             onJobStateChanged(job)
             onJobFinished(job)
+        }
+    }
+
+    private fun awaitRenderWithProgress(
+        job: PrintJob,
+        future: java.util.concurrent.Future<*>,
+        timeoutMs: Long,
+    ) {
+        val progressSource = pipeline as? RenderProgressProvider
+        if (progressSource == null) {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            return
+        }
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (true) {
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+            if (remainingMs <= 0L) throw TimeoutException("Render timed out after ${timeoutMs}ms")
+            try {
+                future.get(remainingMs.coerceAtMost(PROGRESS_POLL_MS), TimeUnit.MILLISECONDS)
+                return
+            } catch (_: TimeoutException) {
+                val progress = progressSource.currentProgress() ?: continue
+                var changed = false
+                if (progress.totalPages > 0 && job.totalPages != progress.totalPages) {
+                    job.totalPages = progress.totalPages
+                    changed = true
+                }
+                if (progress.completedPages > job.completedPages) {
+                    job.completedPages = progress.completedPages
+                    changed = true
+                }
+                if (progress.message.isNotEmpty() && job.stateMessage != progress.message) {
+                    job.stateMessage = progress.message
+                    changed = true
+                }
+                if (changed) onJobStateChanged(job)
+            }
         }
     }
 
@@ -494,6 +544,7 @@ class JobQueue(
         // Bounds how long shutdown() waits for an in-flight write to finish — long enough for
         // a large multi-page job's final USB chunks, short enough not to hang app teardown.
         private const val SHUTDOWN_JOIN_TIMEOUT_MS = 10_000L
+        private const val PROGRESS_POLL_MS = 500L
 
         // Receive-phase/reservation failures never hold a complete document worth retrying.
         private val NON_RETRYABLE_REASONS = setOf(

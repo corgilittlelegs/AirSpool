@@ -1058,6 +1058,79 @@ class LocalIppServerTest {
         assertEquals(null, queue!!.get(id3)!!.media)
     }
 
+    @Test
+    fun `Get-Printer-Attributes reports processing state and Get-Job-Attributes reports page progress`() {
+        val firstStarted = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline,
+            dev.jaspreet.airspool.render.RenderProgressProvider {
+            override fun currentProgress() =
+                dev.jaspreet.airspool.render.RenderProgress(2, 5, "Rendering page 3 of 5")
+
+            override fun render(
+                document: File, output: File, format: String,
+                quality: dev.jaspreet.airspool.jobs.PrintQuality, colorMode: dev.jaspreet.airspool.jobs.ColorMode,
+                media: String?,
+            ) {
+                firstStarted.countDown()
+                release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                output.writeBytes("PCL".toByteArray())
+            }
+        }
+        val port = start(pipeline = blockingPipeline)
+        val printResp = ipp(
+            port,
+            IppPacket(
+                Operation.printJob, 201,
+                operationGroup().plus(listOf(
+                    Types.printerUri.of(URI.create("ipp://127.0.0.1/ipp/print")),
+                    Types.documentFormat.of("application/pdf"),
+                )),
+            ),
+            "%PDF".toByteArray(),
+        )
+        val jobId = printResp[Tag.jobAttributes]!!.getValue(Types.jobId)!!
+        assertTrue(firstStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // Allow one 500ms progress poll slice to land.
+        Thread.sleep(700)
+
+        val printerResp = ipp(port, IppPacket(Operation.getPrinterAttributes, 202, operationGroup()))
+        assertEquals(
+            com.hp.jipp.model.PrinterState.processing,
+            printerResp[Tag.printerAttributes]!!.getValue(Types.printerState),
+        )
+
+        val jobResp = ipp(
+            port,
+            IppPacket(
+                Operation.getJobAttributes, 203,
+                operationGroup().plus(listOf(
+                    Types.printerUri.of(URI.create("ipp://127.0.0.1/ipp/print")),
+                    Types.jobId.of(jobId),
+                )),
+            ),
+        )
+        val jobAttrs = jobResp[Tag.jobAttributes]!!
+        assertEquals(5, jobAttrs.getValue(Types.jobImpressions))
+        assertEquals(2, jobAttrs.getValue(Types.jobImpressionsCompleted))
+        assertEquals(2, jobAttrs.getValue(Types.jobMediaSheetsCompleted))
+        assertEquals("Rendering page 3 of 5", jobAttrs.getValue(Types.jobStateMessage)?.value)
+
+        release.countDown()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (queue!!.get(jobId)?.state != dev.jaspreet.airspool.jobs.JobState.COMPLETED &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(20)
+        }
+
+        val idleResp = ipp(port, IppPacket(Operation.getPrinterAttributes, 204, operationGroup()))
+        assertEquals(
+            com.hp.jipp.model.PrinterState.idle,
+            idleResp[Tag.printerAttributes]!!.getValue(Types.printerState),
+        )
+    }
+
     private fun readHttpLine(input: java.io.InputStream): String {
         val sb = StringBuilder()
         while (true) {
