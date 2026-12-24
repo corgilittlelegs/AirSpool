@@ -110,8 +110,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // MainActivity is singleTop (see AndroidManifest.xml) so a USB-attach intent while the
-    // activity is already on top is delivered here instead of spawning a second instance.
+    // MainActivity is singleTask (see AndroidManifest.xml) so it is never duplicated.
+    // USB_DEVICE_ATTACHED normally arrives through UsbAttachActivity, which only forwards
+    // here (with EXTRA_REQUEST_USB_START) when permission is missing or FGS start failed.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -119,7 +120,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleUsbAttachIntent(intent: Intent?) {
-        if (intent?.action == "android.hardware.usb.action.USB_DEVICE_ATTACHED") {
+        if (intent?.action == "android.hardware.usb.action.USB_DEVICE_ATTACHED" ||
+            intent?.getBooleanExtra(EXTRA_REQUEST_USB_START, false) == true
+        ) {
+            intent.removeExtra(EXTRA_REQUEST_USB_START)
             startServerIfPermitted()
         }
     }
@@ -187,5 +191,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         startForegroundService(Intent(this, ServerService::class.java))
+    }
+
+    companion object {
+        const val EXTRA_REQUEST_USB_START = "dev.jaspreet.airspool.EXTRA_REQUEST_USB_START"
     }
 }
