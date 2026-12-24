@@ -25,6 +25,7 @@ service-account*.json
 *-credentials.json
 
 # Keys & Certificates
+keystore/
 *.keystore
 *.jks
 *.p12
