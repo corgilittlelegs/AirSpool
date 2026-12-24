@@ -24,6 +24,8 @@ import dev.jaspreet.airspool.jobs.JobQueueCapacityException
 import dev.jaspreet.airspool.jobs.JobState
 import dev.jaspreet.airspool.jobs.PrintQuality
 import dev.jaspreet.airspool.profile.MediaSizes
+import dev.jaspreet.airspool.render.RenderingLimits
+import dev.jaspreet.airspool.render.availableStorageBudget
 import dev.jaspreet.airspool.scan.SupplyStatus
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -48,8 +50,8 @@ class LocalIppServer(
     private val capabilities: PrinterCapabilities,
     private val jobQueue: JobQueue,
     private val spoolDir: File,
-    private val maxDocumentBytes: Long = BodyReader.DEFAULT_MAX_BYTES,
-    private val maxAggregateSpoolBytes: Long = 400L * 1_000_000L,
+    private val maxDocumentBytes: Long? = null,
+    private val maxAggregateSpoolBytes: Long? = null,
     private val maxConcurrentClients: Int = 64,
     private val supplyStatusProvider: () -> SupplyStatus? = { null },
     private val clientAccessGate: ClientAccessGate = ClientAccessGate.ALLOW_ALL,
@@ -105,16 +107,17 @@ class LocalIppServer(
                 val parsedRequestMeta = RequestMeta()
                 val response = try {
                     val framing = head.bodyFraming()
+                    val effectiveMaxDocBytes = effectiveMaxDocumentBytes()
                     if (
                         head.startLine.endsWith("HTTP/1.1", ignoreCase = true) &&
                         framing !is HttpBodyFraming.Empty &&
-                        !(framing is HttpBodyFraming.ContentLength && framing.length > maxDocumentBytes) &&
+                        !(framing is HttpBodyFraming.ContentLength && framing.length > effectiveMaxDocBytes) &&
                         head.get("Expect")?.contains("100-continue", ignoreCase = true) == true
                     ) {
                         cout.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
                         cout.flush()
                     }
-                    val decodedBody = DecodedBodyInputStream(head, cin, maxDocumentBytes)
+                    val decodedBody = DecodedBodyInputStream(head, cin, effectiveMaxDocBytes)
                     handleIpp(decodedBody, clientAddress, parsedRequestMeta)
                 } catch (e: BodyTooLargeException) {
                     errorResponse(parsedRequestMeta.requestId, Status.clientErrorRequestEntityTooLarge)
@@ -513,11 +516,19 @@ class LocalIppServer(
                     val n = input.read(buf)
                     if (n < 0) break
                     synchronized(spoolBudgetLock) {
-                        val onDisk = spoolDir.listFiles()?.sumOf { candidate ->
-                            if (candidate.isFile) candidate.length() else 0L
-                        } ?: throw SpoolQuotaExceededException()
-                        if (n.toLong() > maxAggregateSpoolBytes - onDisk) {
-                            throw SpoolQuotaExceededException()
+                        val explicitCap = maxAggregateSpoolBytes
+                        if (explicitCap != null) {
+                            val onDisk = spoolDir.listFiles()?.sumOf { candidate ->
+                                if (candidate.isFile) candidate.length() else 0L
+                            } ?: throw SpoolQuotaExceededException()
+                            if (n.toLong() > explicitCap - onDisk) {
+                                throw SpoolQuotaExceededException()
+                            }
+                        } else {
+                            val usable = spoolDir.usableSpace
+                            if (usable > 0L && usable - n.toLong() < RenderingLimits.DEFAULT_STORAGE_RESERVE_BYTES) {
+                                throw SpoolQuotaExceededException()
+                            }
                         }
                         out.write(buf, 0, n)
                     }
@@ -534,6 +545,9 @@ class LocalIppServer(
             throw e
         }
     }
+
+    private fun effectiveMaxDocumentBytes(): Long =
+        maxDocumentBytes ?: availableStorageBudget(spoolDir)
 
     private fun spoolExtension(format: String): String = when (format) {
         "image/jpeg" -> ".jpg"

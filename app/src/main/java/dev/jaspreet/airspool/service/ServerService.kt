@@ -278,6 +278,15 @@ class ServerService : Service() {
         val legacySession = LegacyPrinterSession { legacyTransportFor(usb, device) }.also { this.legacySession = it }
         val queue = JobQueue(
             pipeline, legacySession,
+            timeoutForJob = { job ->
+                val pages = if (job.format == "application/pdf") {
+                    dev.jaspreet.airspool.render.NativeRenderingPipeline.countPdfPages(job.spoolFile)
+                } else {
+                    1
+                }
+                val perPageMs = 30_000L
+                ((pages ?: 1).toLong() * perPageMs).coerceIn(120_000L, 60L * 60_000L)
+            },
             onPipelineStuck = {
                 preserveStatusOnDestroy = true
                 update { ServerStatus(message = "Rendering got stuck — restart the app to recover") }

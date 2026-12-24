@@ -29,6 +29,9 @@ class JobQueue(
      *  the printer's byte stream. */
     private val legacySession: LegacyPrinterSession,
     private val renderTimeoutMs: Long = 120_000,
+    /** Optional per-job timeout override so long multi-page documents scale adaptively
+     *  while a hung single-page render still aborts promptly. */
+    private val timeoutForJob: (PrintJob) -> Long = { renderTimeoutMs },
     /** Called at most once if a render hangs past [renderTimeoutMs] and the pipeline cannot
      *  prove that its native renderer was terminated. Recoverable out-of-process renderers
      *  keep the queue usable after killing their disposable worker process. */
@@ -381,7 +384,7 @@ class JobQueue(
                 pipeline.render(job.spoolFile, rendered, job.format, job.quality, job.colorMode, job.media)
             }
             try {
-                future.get(renderTimeoutMs, TimeUnit.MILLISECONDS)
+                future.get(timeoutForJob(job), TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {
                 // Kill the disposable renderer before interrupting the Binder caller. The
                 // caller's finally block clears its active PID, so reversing this order can
@@ -481,8 +484,9 @@ class JobQueue(
     companion object {
         private const val TAG = "JobQueue"
 
-        // A single 300dpi color A4 page is tens of MB uncompressed; leave headroom for multi-page jobs.
-        private const val MIN_FREE_SPACE_BYTES = 200L * 1_000_000L
+        // Keep a safety reserve so Android/OS cache writes never hit ENOSPC; streaming
+        // page-by-page rendering keeps scratch usage around ~1 page (~105MB at 600dpi A4).
+        private const val MIN_FREE_SPACE_BYTES = 128L * 1_000_000L
 
         // Caps the jobs map (see evictOldTerminalJobs) — mirrors ActivityLog's 200-entry cap.
         private const val MAX_RETAINED_JOBS = 200

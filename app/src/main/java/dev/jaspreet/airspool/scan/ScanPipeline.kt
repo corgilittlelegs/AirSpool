@@ -1,5 +1,6 @@
 package dev.jaspreet.airspool.scan
 
+import dev.jaspreet.airspool.render.availableStorageBudget
 import dev.jaspreet.airspool.usb.UsbTransport
 import java.io.File
 import java.io.IOException
@@ -27,7 +28,7 @@ class ScanPipeline(
     private val host: String = "localhost",
     private val pollDelayMs: Long = 500,
     private val maxPolls: Int? = null,
-    private val maxScanBytes: Long = 64L * 1024L * 1024L,
+    private val maxScanBytes: Long? = null,
     private val maxScanDurationMs: Long = DEFAULT_MAX_SCAN_DURATION_MS,
     private val onProgress: (ScanProgressPhase) -> Unit = {},
 ) {
@@ -100,9 +101,10 @@ class ScanPipeline(
                 throw IOException("Scan image download failed: ${header.lineSequence().firstOrNull() ?: "unknown"}")
             }
             val tmpFile = File(output.parentFile ?: File("."), "${output.name}.tmp")
+            val effectiveMaxScanBytes = maxScanBytes ?: availableStorageBudget(output.parentFile)
             try {
                 tmpFile.outputStream().buffered().use { out ->
-                    ChunkedHttp.readBodyTo(header, reader, out, maxScanBytes)
+                    ChunkedHttp.readBodyTo(header, reader, out, effectiveMaxScanBytes)
                 }
                 if (!tmpFile.renameTo(output)) {
                     tmpFile.copyTo(output, overwrite = true)

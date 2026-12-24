@@ -62,6 +62,7 @@ class RendererProcessService : Service() {
                         workDir = cacheDir,
                         ppdPath = ppd.absolutePath,
                         profileId = profile.id,
+                        limits = RenderingLimits.forDirectory(cacheDir),
                     ).render(input, output, documentFormat, resolvedQuality, resolvedColorMode, resolvedMedia)
                 }
                 ""

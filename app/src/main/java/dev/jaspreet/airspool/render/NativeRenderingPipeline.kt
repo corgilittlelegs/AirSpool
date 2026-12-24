@@ -1,6 +1,8 @@
 package dev.jaspreet.airspool.render
 
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import dev.jaspreet.airspool.jobs.ColorMode
 import dev.jaspreet.airspool.jobs.PrintQuality
@@ -21,7 +23,7 @@ class NativeRenderingPipeline(
      *  logs only (not part of the render path itself). Optional/defaulted so existing
      *  callers/tests that don't have a profile in scope don't need to change. */
     private val profileId: String? = null,
-    private val limits: RenderingLimits = RenderingLimits(),
+    private val limits: RenderingLimits = RenderingLimits.forDirectory(workDir),
 ) : RenderingPipeline {
 
     companion object {
@@ -55,7 +57,22 @@ class NativeRenderingPipeline(
             }
         }
 
-        private const val MAX_JPEG_DECODE_PIXELS = 24_000_000L
+        private const val MIN_JPEG_DECODE_PIXELS = 16_000_000L
+
+        /** Adaptive JPEG decode pixel budget derived from the process heap and [limits]. */
+        private fun jpegTargetPixels(limits: RenderingLimits): Long {
+            val heapBudget = Runtime.getRuntime().maxMemory() / 16L
+            return heapBudget.coerceIn(MIN_JPEG_DECODE_PIXELS, limits.maxPixelsPerPage)
+        }
+
+        /** Returns the PDF page count via Android's PDFium-backed [PdfRenderer], or null if unavailable. */
+        internal fun countPdfPages(pdf: File): Int? = try {
+            ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { it.pageCount.takeIf { count -> count > 0 } }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun render(
@@ -100,7 +117,7 @@ class NativeRenderingPipeline(
             throw IOException("JPEG dimensions ${bounds.outWidth}x${bounds.outHeight} exceed limit")
         }
         var sampleSize = 1
-        val targetPixels = minOf(limits.maxPixelsPerPage, MAX_JPEG_DECODE_PIXELS)
+        val targetPixels = jpegTargetPixels(limits)
         while ((bounds.outWidth / sampleSize).toLong() * (bounds.outHeight / sampleSize).toLong() > targetPixels) {
             sampleSize *= 2
         }
@@ -142,32 +159,103 @@ class NativeRenderingPipeline(
         val renderTmpRoot = File(workDir, "render-tmp").apply { mkdirs() }
         val pageDir = File(renderTmpRoot, "pages-${System.nanoTime()}").apply { mkdirs() }
         try {
-            val pattern = File(pageDir, "page-%03d.ppm")
-            GhostscriptRenderer(dpi, limits.maxPages).renderToPpm(pdf, pattern)
-            val pages = pageDir.listFiles { f -> f.name.endsWith(".ppm") }?.sortedBy { it.name }
-                ?: emptyList()
-            if (pages.isEmpty()) throw IOException("Ghostscript produced no pages")
-            validateRenderedPages(pages, limits)
-
-            output.outputStream().use { out ->
-                var encodedBytes = 0L
-                for (page in pages) {
-                    val img = page.inputStream().buffered().use { PpmImage.parse(it, limits.maxPixelsPerPage) }
-                    val pageOut = File(pageDir, "${page.name}.pcl")
-                    val code = HpcupsNative.encodeGuarded(
-                        img.rgb, img.width, img.height, dpi, ppdPath, pageOut.absolutePath, options,
-                    )
-                    checkResult(code, format, quality, colorMode, page = page.name)
-                    val pageBytes = pageOut.length()
-                    if (pageBytes > limits.maxEncodedBytes - encodedBytes) {
-                        throw IOException("Encoded renderer output exceeds ${limits.maxEncodedBytes} bytes")
+            val pageCount = countPdfPages(pdf)
+            if (pageCount != null) {
+                if (pageCount > limits.maxPages) {
+                    throw IOException("Document has $pageCount pages; limit is ${limits.maxPages}")
+                }
+                val renderer = GhostscriptRenderer(dpi)
+                output.outputStream().use { out ->
+                    var encodedBytes = 0L
+                    for (pageNumber in 1..pageCount) {
+                        ensureStorageAvailable(pageDir, "render page $pageNumber")
+                        val pageFile = File(pageDir, "page-%03d.ppm".format(pageNumber))
+                        val pageOut = File(pageDir, "page-%03d.pcl".format(pageNumber))
+                        try {
+                            renderer.renderPageToPpm(pdf, pageNumber, pageFile)
+                            if (pageFile.length() > limits.maxTotalRasterBytes) {
+                                throw IOException("Decoded page $pageNumber exceeds ${limits.maxTotalRasterBytes} bytes")
+                            }
+                            encodedBytes = encodeAndAppendPage(
+                                pageFile, pageOut, out, dpi, options,
+                                format, quality, colorMode, encodedBytes,
+                            )
+                        } finally {
+                            // Free scratch space immediately so peak usage stays at ~1 page
+                            // regardless of how many pages the PDF contains.
+                            pageFile.delete()
+                            pageOut.delete()
+                        }
                     }
-                    encodedBytes += pageBytes
-                    pageOut.inputStream().use { it.copyTo(out) }
+                }
+            } else {
+                // Fallback for PDFs that PdfRenderer cannot open: render all pages via
+                // Ghostscript (no artificial page cap unless explicitly configured), then
+                // encode and delete each page sequentially.
+                val maxPagesOverride = limits.maxPages.takeIf { it != Int.MAX_VALUE }
+                val pattern = File(pageDir, "page-%03d.ppm")
+                GhostscriptRenderer(dpi, maxPagesOverride).renderToPpm(pdf, pattern)
+                val pages = pageDir.listFiles { f -> f.name.endsWith(".ppm") }?.sortedBy { it.name }
+                    ?: emptyList()
+                if (pages.isEmpty()) throw IOException("Ghostscript produced no pages")
+                if (maxPagesOverride != null && pages.size > maxPagesOverride) {
+                    throw IOException("Document produced ${pages.size} pages; limit is $maxPagesOverride")
+                }
+
+                output.outputStream().use { out ->
+                    var encodedBytes = 0L
+                    for (page in pages) {
+                        val pageOut = File(pageDir, "${page.name}.pcl")
+                        try {
+                            if (page.length() > limits.maxTotalRasterBytes) {
+                                throw IOException("Decoded page ${page.name} exceeds ${limits.maxTotalRasterBytes} bytes")
+                            }
+                            encodedBytes = encodeAndAppendPage(
+                                page, pageOut, out, dpi, options,
+                                format, quality, colorMode, encodedBytes,
+                            )
+                        } finally {
+                            page.delete()
+                            pageOut.delete()
+                        }
+                    }
                 }
             }
         } finally {
             pageDir.deleteRecursively()
+        }
+    }
+
+    private fun encodeAndAppendPage(
+        pageFile: File,
+        pageOut: File,
+        out: java.io.OutputStream,
+        dpi: Int,
+        options: String,
+        format: String,
+        quality: PrintQuality,
+        colorMode: ColorMode,
+        encodedBytesSoFar: Long,
+    ): Long {
+        val img = pageFile.inputStream().buffered().use { PpmImage.parse(it, limits.maxPixelsPerPage) }
+        val code = HpcupsNative.encodeGuarded(
+            img.rgb, img.width, img.height, dpi, ppdPath, pageOut.absolutePath, options,
+        )
+        checkResult(code, format, quality, colorMode, page = pageFile.name)
+        val pageBytes = pageOut.length()
+        if (pageBytes > limits.maxEncodedBytes - encodedBytesSoFar) {
+            throw IOException("Encoded renderer output exceeds ${limits.maxEncodedBytes} bytes")
+        }
+        pageOut.inputStream().use { it.copyTo(out) }
+        return encodedBytesSoFar + pageBytes
+    }
+
+    private fun ensureStorageAvailable(dir: File, action: String) {
+        val usable = dir.usableSpace
+        if (usable > 0L && usable < limits.storageReserveBytes) {
+            throw IOException(
+                "Insufficient storage space to $action (only ${usable / 1_000_000}MB free; keeping ${limits.storageReserveBytes / 1_000_000}MB reserve)",
+            )
         }
     }
 

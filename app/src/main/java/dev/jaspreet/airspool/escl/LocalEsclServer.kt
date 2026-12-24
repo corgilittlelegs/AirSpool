@@ -6,6 +6,8 @@ import dev.jaspreet.airspool.access.NetworkService
 import dev.jaspreet.airspool.http.BodyTooLargeException
 import dev.jaspreet.airspool.http.BodyReader
 import dev.jaspreet.airspool.http.HttpHead
+import dev.jaspreet.airspool.render.RenderingLimits
+import dev.jaspreet.airspool.render.availableStorageBudget
 import dev.jaspreet.airspool.scan.ScanColorMode
 import dev.jaspreet.airspool.scan.ScanTone
 import dev.jaspreet.airspool.scan.ScanToneSettings
@@ -71,8 +73,8 @@ class LocalEsclServer(
     private val defaultToneSettings: () -> ScanToneSettings = { ScanToneSettings() },
     private val maxConcurrentClients: Int = 64,
     private val maxRequestBodyBytes: Long = DEFAULT_MAX_REQUEST_BODY_BYTES,
-    private val maxScanOutputBytes: Long = 64L * 1024L * 1024L,
-    private val maxAggregateScanBytes: Long = 256L * 1024L * 1024L,
+    private val maxScanOutputBytes: Long? = null,
+    private val maxAggregateScanBytes: Long? = null,
     private val undeliveredRetentionMs: Long = 30 * 60_000L,
     private val deliveredRetentionMs: Long = 5 * 60_000L,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
@@ -215,12 +217,13 @@ class LocalEsclServer(
                     if (outputBytes <= 0L) {
                         throw IOException("Scan produced empty output")
                     }
-                    if (outputBytes > maxScanOutputBytes) {
+                    if (outputBytes > effectiveMaxScanOutputBytes()) {
                         throw IOException("Scan output exceeded single-scan storage limit")
                     }
                     evictOldTerminalJobs(reserveForJobId = job.id)
                     val aggregateBytes = jobs.values.sumOf { it.outputFile.length() }
-                    if (aggregateBytes > maxAggregateScanBytes) {
+                    val aggregateCap = maxAggregateScanBytes
+                    if (aggregateCap != null && aggregateBytes > aggregateCap) {
                         throw IOException("Scan output exceeded aggregate storage limit")
                     }
                     if (jobs.containsKey(job.id)) {
@@ -278,8 +281,15 @@ class LocalEsclServer(
                     }
                 }
         }
+        val aggregateCap = maxAggregateScanBytes
         var aggregateBytes = jobs.values.sumOf { it.outputFile.length() }
-        if (aggregateBytes > maxAggregateScanBytes) {
+        val needsEviction = if (aggregateCap != null) {
+            aggregateBytes > aggregateCap
+        } else {
+            val usable = spoolDir.usableSpace
+            usable > 0L && usable < RenderingLimits.DEFAULT_STORAGE_RESERVE_BYTES
+        }
+        if (needsEviction) {
             val candidates = jobs.values
                 .filter {
                     it.id != reserveForJobId &&
@@ -287,7 +297,12 @@ class LocalEsclServer(
                 }
                 .sortedWith(compareByDescending<EsclJob> { it.delivered.get() }.thenBy { it.id.toInt() })
             for (candidate in candidates) {
-                if (aggregateBytes <= maxAggregateScanBytes) break
+                val satisfied = if (aggregateCap != null) {
+                    aggregateBytes <= aggregateCap
+                } else {
+                    spoolDir.usableSpace >= RenderingLimits.DEFAULT_STORAGE_RESERVE_BYTES
+                }
+                if (satisfied) break
                 val size = candidate.outputFile.length()
                 if (jobs.remove(candidate.id, candidate)) {
                     candidate.outputFile.delete()
@@ -296,6 +311,9 @@ class LocalEsclServer(
             }
         }
     }
+
+    private fun effectiveMaxScanOutputBytes(): Long =
+        maxScanOutputBytes ?: availableStorageBudget(spoolDir)
 
     private fun cleanupExpiredJobs() {
         val now = clockMs()
