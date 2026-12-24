@@ -90,8 +90,10 @@ class JobQueue(
         // submit() is invoked, so this is the final size — capture it now, durably, since
         // spoolFile itself gets deleted once the job reaches a terminal state.
         job.spooledBytes = spoolFile.length()
-        pending.put(job)
+        // Notify before enqueueing so the worker thread cannot observe the job and emit
+        // PROCESSING/COMPLETED before the submitting thread fires the PENDING callback.
         onJobStateChanged(job)
+        pending.put(job)
         evictOldTerminalJobs()
         return job.id
     }
@@ -187,10 +189,13 @@ class JobQueue(
             job.spooledBytes = job.spoolFile.length()
             job.state = JobState.PENDING
             job.stateReason = "none"
-            pending.put(job)
             true
         }
-        if (enqueued) onJobStateChanged(job)
+        if (enqueued) {
+            // Same ordering guarantee as submit(): emit PENDING before waking the worker.
+            onJobStateChanged(job)
+            pending.put(job)
+        }
         return enqueued
     }
 
