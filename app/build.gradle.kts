@@ -24,18 +24,40 @@ fun getGitVersionName(commitCount: Int): String {
 android {
     namespace = "dev.jaspreet.airspool"
     compileSdk = 35
+    ndkVersion = "26.1.10909125"
+
+    val commitCount = getCommitCount()
+    val appVersionName = (project.findProperty("versionName") as String?)
+        ?.takeIf { it.isNotBlank() }
+        ?: System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
+        ?: getGitVersionName(commitCount)
+    val appVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
+        ?: System.getenv("VERSION_CODE")?.toIntOrNull()
+        ?: commitCount
 
     defaultConfig {
         applicationId = "dev.jaspreet.airspool"
         minSdk = 26
         targetSdk = 35
-        
-        val commits = getCommitCount()
-        versionCode = commits
-        versionName = getGitVersionName(commits)
+
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         ndk { abiFilters += "arm64-v8a" }   // phones only; emulator (x86_64) unsupported for native path
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            // CI signs the unsigned release APK with the configured release key.
+            signingConfig = null
+        }
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {
@@ -86,4 +108,13 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+tasks.register("printVersion") {
+    val versionNameValue = android.defaultConfig.versionName
+    val versionCodeValue = android.defaultConfig.versionCode
+    doLast {
+        println("versionName: $versionNameValue")
+        println("versionCode: $versionCodeValue")
+    }
 }

@@ -1,0 +1,311 @@
+name: Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version increase: patch (fixes), minor (features), or major (breaking changes)'
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Verify, build and sign APK
+    runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.get_version.outputs.tag_name }}
+      commit_sha: ${{ steps.get_version.outputs.commit_sha }}
+      apk_name: ${{ steps.prepare_asset.outputs.apk_name }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Ensure Android NDK and CMake are installed
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          PACKAGES=()
+          [[ -d "$ANDROID_HOME/ndk/26.1.10909125" ]] || PACKAGES+=("ndk;26.1.10909125")
+          [[ -d "$ANDROID_HOME/cmake/3.22.1" ]] || PACKAGES+=("cmake;3.22.1")
+          if (( ${#PACKAGES[@]} > 0 )); then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" "${PACKAGES[@]}"
+          fi
+
+      - name: Grant Execute Permission for Gradlew
+        run: chmod +x gradlew
+
+      - name: Determine Version
+        id: get_version
+        env:
+          RELEASE_BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Run this workflow on the main branch only." >&2
+            exit 1
+          fi
+          LATEST_TAG=$(git tag --sort=-version:refname --list 'v[0-9]*' | sed -n '1p')
+          if ! [[ "$LATEST_TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Latest release tag is missing or invalid: $LATEST_TAG (create an initial v0.x.y tag first)" >&2
+            exit 1
+          fi
+          MAJOR=${BASH_REMATCH[1]}
+          MINOR=${BASH_REMATCH[2]}
+          PATCH=${BASH_REMATCH[3]}
+          case "$RELEASE_BUMP" in
+            patch) PATCH=$((PATCH + 1)) ;;
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+            *) echo "Invalid release bump: $RELEASE_BUMP" >&2; exit 1 ;;
+          esac
+          VERSION_NAME="$MAJOR.$MINOR.$PATCH"
+          TAG_NAME="v$VERSION_NAME"
+          RELEASE_SHA=$(git rev-parse HEAD)
+
+          if ! git merge-base --is-ancestor "$LATEST_TAG" "$RELEASE_SHA"; then
+            echo "$LATEST_TAG must be an ancestor of the release commit." >&2
+            exit 1
+          fi
+          if [[ "$(git rev-parse "$LATEST_TAG^{commit}")" == "$RELEASE_SHA" ]]; then
+            echo "A new release needs a newer commit than $LATEST_TAG." >&2
+            exit 1
+          fi
+          if (( MINOR >= 100 || PATCH >= 100 )); then
+            echo "Minor and patch components must stay below 100 for versionCode encoding." >&2
+            exit 1
+          fi
+          # Monotonic versionCode above local commit-count codes and below debug offset (1000000).
+          VERSION_CODE=$((1000 + MAJOR * 10000 + MINOR * 100 + PATCH))
+          if (( VERSION_CODE <= 1000 || VERSION_CODE >= 1000000 )); then
+            echo "Invalid Android versionCode: $VERSION_CODE" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG_NAME" >/dev/null; then
+            echo "$TAG_NAME already exists." >&2
+            exit 1
+          fi
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Next release: ${TAG_NAME} (Android versionCode ${VERSION_CODE}) from ${RELEASE_SHA}"
+
+      - name: Unit tests and full lint
+        run: ./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease --no-daemon --console=plain
+
+      - name: Build Release APK
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --console=plain \
+            -PversionName="${{ steps.get_version.outputs.version_name }}" \
+            -PversionCode="${{ steps.get_version.outputs.version_code }}"
+
+      - name: Sign and verify release APK
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${RELEASE_KEYSTORE_BASE64:?Missing RELEASE_KEYSTORE_BASE64 secret}"
+          : "${RELEASE_KEYSTORE_PASSWORD:?Missing RELEASE_KEYSTORE_PASSWORD secret}"
+          : "${RELEASE_KEY_ALIAS:?Missing RELEASE_KEY_ALIAS secret}"
+          : "${RELEASE_KEY_PASSWORD:?Missing RELEASE_KEY_PASSWORD secret}"
+          RELEASE_KEYSTORE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -d "$BUILD_TOOLS" ]]; then
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          fi
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT="$BUILD_TOOLS/aapt"
+          "$APKSIGNER" sign \
+            --ks "$RELEASE_KEYSTORE" \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_KEYSTORE_PASSWORD \
+            --key-pass env:RELEASE_KEY_PASSWORD \
+            --out app/build/outputs/apk/release/app-release.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          APK_PACKAGE=$("$AAPT" dump badging app/build/outputs/apk/release/app-release.apk | sed -n '1p')
+          VERSION_NAME="${{ steps.get_version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.get_version.outputs.version_code }}"
+          if [[ "$APK_PACKAGE" != *"name='dev.jaspreet.airspool'"* ||
+                "$APK_PACKAGE" != *"versionName='$VERSION_NAME'"* ||
+                "$APK_PACKAGE" != *"versionCode='$VERSION_CODE'"* ]]; then
+            echo "APK package/version does not match the intended release build." >&2
+            exit 1
+          fi
+
+      - name: Prepare APK Asset & Checksum
+        id: prepare_asset
+        run: |
+          mkdir -p release_assets
+          APK_NAME="AirSpool-${{ steps.get_version.outputs.tag_name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "release_assets/${APK_NAME}"
+          sha256sum "release_assets/${APK_NAME}" > "release_assets/${APK_NAME}.sha256"
+
+          echo "apk_path=release_assets/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "checksum_path=release_assets/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d ' ' -f 1 "release_assets/${APK_NAME}.sha256")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Artifact (Workflow Run)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.prepare_asset.outputs.apk_name }}
+          path: release_assets/
+          retention-days: 14
+
+      - name: Generate Changelog & Release Notes
+        id: release_notes
+        env:
+          TAG_NAME: ${{ steps.get_version.outputs.tag_name }}
+          APK_NAME: ${{ steps.prepare_asset.outputs.apk_name }}
+          APK_SHA256: ${{ steps.prepare_asset.outputs.sha256 }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          NOTES_PATH="release-notes.md"
+          PREVIOUS_TAG=$(git tag --sort=-version:refname --list 'v[0-9]*' | sed -n '1p')
+
+          if [ -n "$PREVIOUS_TAG" ]; then
+            COMMIT_RANGE="${PREVIOUS_TAG}..HEAD"
+          else
+            COMMIT_RANGE="HEAD"
+          fi
+
+          append_section() {
+            local title="$1"
+            local pattern="$2"
+            local entries
+            entries=$(git log "$COMMIT_RANGE" --extended-regexp --grep="$pattern" \
+              --pretty=format:"- %s ([%h]($REPOSITORY_URL/commit/%H))" || true)
+            if [ -n "$entries" ]; then
+              printf '\n### %s\n\n%s\n' "$title" "$entries" >> "$NOTES_PATH"
+            fi
+          }
+
+          {
+            printf '# AirSpool %s\n' "$TAG_NAME"
+            if [ -n "$PREVIOUS_TAG" ]; then
+              printf '\n*Changes since [%s](%s/compare/%s...%s)*\n' "$PREVIOUS_TAG" "$REPOSITORY_URL" "$PREVIOUS_TAG" "$TAG_NAME"
+            fi
+          } > "$NOTES_PATH"
+
+          append_section '🚀 New Features' '^feat'
+          append_section '🐛 Bug Fixes' '^fix'
+          append_section '⚡ Improvements & Refactoring' '^(refactor|perf)'
+          append_section '🛠️ Maintenance & CI' '^(ci|chore|build|docs|test)'
+
+          if ! grep -q '^### ' "$NOTES_PATH"; then
+            printf '\n### 📝 Commits\n\n' >> "$NOTES_PATH"
+            git log "$COMMIT_RANGE" --pretty=format:"- %s ([%h]($REPOSITORY_URL/commit/%H))" >> "$NOTES_PATH" || true
+            printf '\n' >> "$NOTES_PATH"
+          fi
+
+          {
+            printf '\n---\n\n'
+            printf '### 📦 Installation & Verification\n\n'
+            printf '1. Download `%s` below.\n' "$APK_NAME"
+            printf '2. Install it on an arm64-v8a Android 8.0+ device with USB-OTG support.\n'
+            printf '3. Connect your USB printer and grant USB permission when prompted.\n\n'
+            printf '**SHA-256 Checksum:**\n```\n%s\n```\n' "$APK_SHA256"
+            printf '*(The matching `.sha256` checksum file is also attached below)*\n'
+          } >> "$NOTES_PATH"
+
+          echo "path=$NOTES_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 14
+
+  publish-release:
+    name: Publish verified signed artifacts
+    needs: build-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.build-release.outputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Download signed assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.build-release.outputs.apk_name }}
+          path: release_assets
+
+      - name: Download prepared notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-notes
+          path: .
+
+      - name: Confirm main has not changed during build
+        env:
+          RELEASE_SHA: ${{ needs.build-release.outputs.commit_sha }}
+          TAG_NAME: ${{ needs.build-release.outputs.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REMOTE_MAIN=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$REMOTE_MAIN" != "$RELEASE_SHA" ]]; then
+            echo "main changed during the build. Sync and run the release workflow again." >&2
+            exit 1
+          fi
+          EXISTING_TAG_COUNT=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG_NAME" --jq '[.[] | select(.ref == ("refs/tags/" + env.TAG_NAME))] | length')
+          if [[ "$EXISTING_TAG_COUNT" != 0 ]]; then
+            echo "$TAG_NAME was created by another run." >&2
+            exit 1
+          fi
+
+      - name: Verify downloaded checksum
+        run: sha256sum --check release_assets/*.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ needs.build-release.outputs.tag_name }}
+          target_commitish: ${{ needs.build-release.outputs.commit_sha }}
+          name: "AirSpool ${{ needs.build-release.outputs.tag_name }}"
+          body_path: release-notes.md
+          files: |
+            release_assets/${{ needs.build-release.outputs.apk_name }}
+            release_assets/${{ needs.build-release.outputs.apk_name }}.sha256
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: "true"
