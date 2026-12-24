@@ -13,6 +13,7 @@ class FakeRenderingPipeline(
     val formats = mutableListOf<String>()
     val qualities = mutableListOf<PrintQuality>()
     val colorModes = mutableListOf<ColorMode>()
+    val mediaSizes = mutableListOf<String?>()
 
     override fun render(
         document: File,
@@ -20,11 +21,13 @@ class FakeRenderingPipeline(
         format: String,
         quality: PrintQuality,
         colorMode: ColorMode,
+        media: String?,
     ) {
         rendered += document
         formats += format
         qualities += quality
         colorModes += colorMode
+        mediaSizes += media
         failWith?.let { throw it }
         output.writeBytes(result)
     }

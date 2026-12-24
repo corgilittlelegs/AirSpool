@@ -27,6 +27,7 @@ class RendererProcessService : Service() {
             quality: String,
             colorMode: String,
             profileId: String,
+            media: String,
         ): String {
             if (!rendering.compareAndSet(false, true)) return "Renderer is already busy"
             return try {
@@ -34,11 +35,16 @@ class RendererProcessService : Service() {
                 validateText(quality, "quality")
                 validateText(colorMode, "color mode")
                 validateText(profileId, "profile id")
+                if (media.length > MAX_TEXT_LENGTH) throw IOException("Invalid media")
+                val resolvedMedia = media.takeIf { it.isNotEmpty() }
                 val input = privateFile(inputPath, mustExist = true)
                 val output = privateFile(outputPath, mustExist = false)
                 if (input == output) throw IOException("Input and output paths must differ")
                 val profile = VerifiedPrinterProfiles.all.singleOrNull { it.id == profileId }
                     ?: throw IOException("Unknown renderer profile")
+                if (resolvedMedia != null && resolvedMedia !in profile.mediaSupported) {
+                    throw IOException("Unsupported media size")
+                }
                 val resolvedQuality = enumValueOf<PrintQuality>(quality)
                 val resolvedColorMode = enumValueOf<ColorMode>(colorMode)
 
@@ -56,7 +62,7 @@ class RendererProcessService : Service() {
                         workDir = cacheDir,
                         ppdPath = ppd.absolutePath,
                         profileId = profile.id,
-                    ).render(input, output, documentFormat, resolvedQuality, resolvedColorMode)
+                    ).render(input, output, documentFormat, resolvedQuality, resolvedColorMode, resolvedMedia)
                 }
                 ""
             } catch (e: Exception) {

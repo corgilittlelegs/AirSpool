@@ -36,6 +36,7 @@ class RendererProcessPipeline(
         format: String,
         quality: PrintQuality,
         colorMode: ColorMode,
+        media: String?,
     ) {
         val remote = renderer()
         val pid = try {
@@ -58,6 +59,7 @@ class RendererProcessPipeline(
                 quality.name,
                 colorMode.name,
                 profileId,
+                media ?: "",
             )
             if (error.isNotEmpty()) throw IOException(error)
         } catch (e: RemoteException) {

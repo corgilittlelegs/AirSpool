@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import dev.jaspreet.airspool.jobs.ColorMode
 import dev.jaspreet.airspool.jobs.PrintQuality
+import dev.jaspreet.airspool.profile.MediaSizes
 import java.io.File
 import java.io.IOException
 
@@ -38,27 +39,36 @@ class NativeRenderingPipeline(
         // function rather than reflecting into a private method or hand-copying the DRAFT=300/
         // NORMAL,HIGH=600 rule (which could then silently drift from the real renderer).
         internal fun dpiFor(quality: PrintQuality): Int = if (quality == PrintQuality.DRAFT) 300 else 600
+
+        internal fun hpcupsOptions(quality: PrintQuality, colorMode: ColorMode, media: String? = null): String {
+            val outputMode = when (quality) {
+                PrintQuality.DRAFT -> "FastDraft"
+                PrintQuality.NORMAL -> "Normal"
+                PrintQuality.HIGH -> "Best"
+            }
+            val colorModel = if (colorMode == ColorMode.COLOR) "RGB" else "KGray"
+            val pageSize = media?.let(MediaSizes::byIppName)?.ppdName
+            return if (pageSize != null) {
+                "ColorModel=$colorModel OutputMode=$outputMode PageSize=$pageSize"
+            } else {
+                "ColorModel=$colorModel OutputMode=$outputMode"
+            }
+        }
+
         private const val MAX_JPEG_DECODE_PIXELS = 24_000_000L
     }
 
-    override fun render(document: File, output: File, format: String, quality: PrintQuality, colorMode: ColorMode) {
+    override fun render(
+        document: File, output: File, format: String,
+        quality: PrintQuality, colorMode: ColorMode, media: String?,
+    ) {
         val dpi = dpiFor(quality)
-        val options = hpcupsOptions(quality, colorMode)
+        val options = hpcupsOptions(quality, colorMode, media)
         when (format) {
             "image/jpeg" -> renderJpeg(document, output, dpi, options, format, quality, colorMode)
             "image/pwg-raster" -> renderPwgRaster(document, output, options, format, quality, colorMode)
             else -> renderPdf(document, output, dpi, options, format, quality, colorMode)
         }
-    }
-
-    private fun hpcupsOptions(quality: PrintQuality, colorMode: ColorMode): String {
-        val outputMode = when (quality) {
-            PrintQuality.DRAFT -> "FastDraft"
-            PrintQuality.NORMAL -> "Normal"
-            PrintQuality.HIGH -> "Best"
-        }
-        val colorModel = if (colorMode == ColorMode.COLOR) "RGB" else "KGray"
-        return "ColorModel=$colorModel OutputMode=$outputMode"
     }
 
     private fun renderPwgRaster(

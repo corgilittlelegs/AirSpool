@@ -211,6 +211,7 @@ class LocalIppServerTest {
             override fun render(
                 document: File, output: File, format: String,
                 quality: dev.jaspreet.airspool.jobs.PrintQuality, colorMode: dev.jaspreet.airspool.jobs.ColorMode,
+                media: String?,
             ) {
                 firstStarted.countDown()
                 release.await()
@@ -262,6 +263,7 @@ class LocalIppServerTest {
             override fun render(
                 document: File, output: File, format: String,
                 quality: dev.jaspreet.airspool.jobs.PrintQuality, colorMode: dev.jaspreet.airspool.jobs.ColorMode,
+                media: String?,
             ) {
                 firstStarted.countDown()
                 release.await()
@@ -589,6 +591,7 @@ class LocalIppServerTest {
         override fun render(
             document: File, output: File, format: String,
             quality: dev.jaspreet.airspool.jobs.PrintQuality, colorMode: dev.jaspreet.airspool.jobs.ColorMode,
+            media: String?,
         ) {
             captured.complete(document.readBytes())
             output.writeBytes(ByteArray(0))
@@ -734,6 +737,7 @@ class LocalIppServerTest {
             override fun render(
                 document: File, output: File, format: String,
                 quality: dev.jaspreet.airspool.jobs.PrintQuality, colorMode: dev.jaspreet.airspool.jobs.ColorMode,
+                media: String?,
             ) {
                 firstStarted.countDown()
                 release.await()
@@ -1002,6 +1006,56 @@ class LocalIppServerTest {
             assertEquals(Status.successfulOk, resp.status)
             assertEquals(99, resp.requestId)
         }
+    }
+
+    @Test
+    fun `Print-Job forwards requested media and media-col to job queue`() {
+        val port = start()
+        val byKeyword = IppPacket(
+            Operation.printJob, 101,
+            operationGroup().plus(listOf(
+                Types.printerUri.of(URI.create("ipp://127.0.0.1/ipp/print")),
+                Types.documentFormat.of("application/pdf"),
+            )),
+            groupOf(Tag.jobAttributes, Types.media.of(com.hp.jipp.encoding.KeywordOrName("na_legal_8.5x14in"))),
+        )
+        val resp1 = ipp(port, byKeyword, "%PDF".toByteArray())
+        assertEquals(Status.successfulOk, resp1.status)
+        val id1 = resp1[Tag.jobAttributes]!!.getValue(Types.jobId)!!
+        assertEquals("na_legal_8.5x14in", queue!!.get(id1)!!.media)
+
+        val byDimensions = IppPacket(
+            Operation.printJob, 102,
+            operationGroup().plus(listOf(
+                Types.printerUri.of(URI.create("ipp://127.0.0.1/ipp/print")),
+                Types.documentFormat.of("application/pdf"),
+            )),
+            groupOf(
+                Tag.jobAttributes,
+                Types.mediaCol.of(
+                    com.hp.jipp.model.MediaCol(
+                        mediaSize = com.hp.jipp.model.MediaCol.MediaSize(14800, 21000),
+                    ),
+                ),
+            ),
+        )
+        val resp2 = ipp(port, byDimensions, "%PDF".toByteArray())
+        assertEquals(Status.successfulOk, resp2.status)
+        val id2 = resp2[Tag.jobAttributes]!!.getValue(Types.jobId)!!
+        assertEquals("iso_a5_148x210mm", queue!!.get(id2)!!.media)
+
+        val unsupported = IppPacket(
+            Operation.printJob, 103,
+            operationGroup().plus(listOf(
+                Types.printerUri.of(URI.create("ipp://127.0.0.1/ipp/print")),
+                Types.documentFormat.of("application/pdf"),
+            )),
+            groupOf(Tag.jobAttributes, Types.media.of(com.hp.jipp.encoding.KeywordOrName("custom_999x999mm"))),
+        )
+        val resp3 = ipp(port, unsupported, "%PDF".toByteArray())
+        assertEquals(Status.successfulOk, resp3.status)
+        val id3 = resp3[Tag.jobAttributes]!!.getValue(Types.jobId)!!
+        assertEquals(null, queue!!.get(id3)!!.media)
     }
 
     private fun readHttpLine(input: java.io.InputStream): String {

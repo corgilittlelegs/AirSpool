@@ -13,5 +13,6 @@ interface RenderingPipeline {
         format: String = "application/pdf",
         quality: PrintQuality = PrintQuality.NORMAL,
         colorMode: ColorMode = ColorMode.COLOR,
+        media: String? = null,
     )
 }

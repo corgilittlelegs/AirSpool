@@ -73,13 +73,14 @@ class JobQueue(
         clientAddress: String? = null,
         quality: PrintQuality = PrintQuality.NORMAL,
         colorMode: ColorMode = ColorMode.COLOR,
+        media: String? = null,
         retryOf: Int? = null,
     ): Int {
         expireReservations()
         val job = synchronized(admissionLock) {
             if (!running) throw JobQueueCapacityException("Print queue is shutting down")
             ensureActiveCapacity()
-            PrintJob(nextId.getAndIncrement(), name, spoolFile, format, clientAddress, quality, colorMode)
+            PrintJob(nextId.getAndIncrement(), name, spoolFile, format, clientAddress, quality, colorMode, media)
                 .also {
                     it.retryOf = retryOf
                     jobs[it.id] = it
@@ -108,6 +109,7 @@ class JobQueue(
         clientAddress: String? = null,
         quality: PrintQuality = PrintQuality.NORMAL,
         colorMode: ColorMode = ColorMode.COLOR,
+        media: String? = null,
     ): Int {
         expireReservations()
         val job = synchronized(admissionLock) {
@@ -121,7 +123,7 @@ class JobQueue(
             if (reservationsForClient >= maxReservedJobsPerClient) {
                 throw JobQueueCapacityException("Too many unfilled job reservations for this client")
             }
-            PrintJob(nextId.getAndIncrement(), name, spoolFile, format, clientAddress, quality, colorMode).also {
+            PrintJob(nextId.getAndIncrement(), name, spoolFile, format, clientAddress, quality, colorMode, media).also {
                 it.reservationExpiresAtMs = clockMs() + reservationTtlMs
                 jobs[it.id] = it
             }
@@ -331,6 +333,7 @@ class JobQueue(
             }
             submit(
                 copy, job.name, job.format, job.clientAddress, job.quality, job.colorMode,
+                media = job.media,
                 retryOf = id,
             )
         } catch (_: Exception) {
@@ -369,7 +372,9 @@ class JobQueue(
         val rendered = File(spoolParent, "${job.spoolFile.name}.out")
         try {
             checkFreeSpace(spoolParent)
-            val future = renderExecutor.submit { pipeline.render(job.spoolFile, rendered, job.format, job.quality, job.colorMode) }
+            val future = renderExecutor.submit {
+                pipeline.render(job.spoolFile, rendered, job.format, job.quality, job.colorMode, job.media)
+            }
             try {
                 future.get(renderTimeoutMs, TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {

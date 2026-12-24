@@ -28,7 +28,7 @@ object VerifiedPrinterProfiles {
         // accepted subset is independently validated before JNI, fuzzed, covered by Android
         // native fixtures, and verified as physical output on a real DeskJet 2300-series unit.
         documentFormatsSupported = listOf("application/pdf", "image/pwg-raster", "image/jpeg"),
-        mediaSupported = listOf("iso_a4_210x297mm", "na_letter_8.5x11in"),
+        mediaSupported = MediaSizes.all.map { it.ippName },
         mediaDefault = "iso_a4_210x297mm",
         colorModesSupported = listOf("color", "monochrome"),
         qualityModesSupported = listOf("draft", "normal", "high"),

@@ -14,6 +14,8 @@ import com.hp.jipp.model.Operation
 import com.hp.jipp.model.Orientation
 import com.hp.jipp.model.PrintQuality
 import com.hp.jipp.model.Types
+import dev.jaspreet.airspool.profile.MediaSizeSpec
+import dev.jaspreet.airspool.profile.MediaSizes
 import dev.jaspreet.airspool.profile.VerifiedPrinterProfile
 import dev.jaspreet.airspool.profile.VerifiedPrinterProfiles
 import java.net.URI
@@ -82,6 +84,7 @@ class PrinterCapabilities(
         Types.compressionSupported.of("none"),
         Types.mediaDefault.of(mediaDefault),
         Types.mediaSupported.of(mediaSupported.map { KeywordOrName(it) }),
+        Types.mediaReady.of(KeywordOrName(mediaDefault)),
         Types.pdlOverrideSupported.of("attempted"),
         // Below: mandatory IPP Everywhere attributes. Without ippFeaturesSupported
         // advertising "ipp-everywhere" (plus the attributes IPP Everywhere requires
@@ -89,7 +92,20 @@ class PrinterCapabilities(
         // driverless-capable printer and fails with "no driver found" even though
         // the printer is otherwise fully reachable and functional over IPP.
         Types.ippFeaturesSupported.of("ipp-everywhere"),
+        Types.mediaColSupported.of(
+            "media-size",
+            "media-size-name",
+            "media-left-margin",
+            "media-right-margin",
+            "media-top-margin",
+            "media-bottom-margin",
+        ),
+        Types.mediaLeftMarginSupported.of(mediaSpecs().map { it.leftMarginHundredthsMm }.distinct().sorted()),
+        Types.mediaRightMarginSupported.of(mediaSpecs().map { it.rightMarginHundredthsMm }.distinct().sorted()),
+        Types.mediaTopMarginSupported.of(mediaSpecs().map { it.topMarginHundredthsMm }.distinct().sorted()),
+        Types.mediaBottomMarginSupported.of(mediaSpecs().map { it.bottomMarginHundredthsMm }.distinct().sorted()),
         Types.mediaColDatabase.of(mediaSupported.map { name -> mediaColDatabaseEntry(name) }),
+        Types.mediaColReady.of(mediaColDatabaseEntry(mediaDefault)),
         Types.mediaColDefault.of(mediaColEntry(mediaDefault)),
         Types.printColorModeSupported.of(colorModesSupported),
         Types.printColorModeDefault.of(if (color) "color" else "monochrome"),
@@ -138,19 +154,32 @@ class PrinterCapabilities(
         }
     }
 
+    private fun mediaSpecs(): List<MediaSizeSpec> = mediaSupported.map(::requireMediaSpec)
+
     private fun mediaColDatabaseEntry(mediaSizeName: String): MediaColDatabase {
-        val (widthHundredthsMm, heightHundredthsMm) = mediaSizeHundredthsMm(mediaSizeName)
+        val spec = requireMediaSpec(mediaSizeName)
         return MediaColDatabase(
-            mediaSizeName = KeywordOrName(mediaSizeName),
-            mediaSize = MediaColDatabase.MediaSize(IntOrIntRange(widthHundredthsMm), IntOrIntRange(heightHundredthsMm)),
+            mediaSizeName = KeywordOrName(spec.ippName),
+            mediaSize = MediaColDatabase.MediaSize(
+                IntOrIntRange(spec.widthHundredthsMm),
+                IntOrIntRange(spec.heightHundredthsMm),
+            ),
+            mediaLeftMargin = spec.leftMarginHundredthsMm,
+            mediaRightMargin = spec.rightMarginHundredthsMm,
+            mediaTopMargin = spec.topMarginHundredthsMm,
+            mediaBottomMargin = spec.bottomMarginHundredthsMm,
         )
     }
 
     private fun mediaColEntry(mediaSizeName: String): MediaCol {
-        val (widthHundredthsMm, heightHundredthsMm) = mediaSizeHundredthsMm(mediaSizeName)
+        val spec = requireMediaSpec(mediaSizeName)
         return MediaCol(
-            mediaSizeName = KeywordOrName(mediaSizeName),
-            mediaSize = MediaCol.MediaSize(widthHundredthsMm, heightHundredthsMm),
+            mediaSizeName = KeywordOrName(spec.ippName),
+            mediaSize = MediaCol.MediaSize(spec.widthHundredthsMm, spec.heightHundredthsMm),
+            mediaLeftMargin = spec.leftMarginHundredthsMm,
+            mediaRightMargin = spec.rightMarginHundredthsMm,
+            mediaTopMargin = spec.topMarginHundredthsMm,
+            mediaBottomMargin = spec.bottomMarginHundredthsMm,
         )
     }
 
@@ -164,17 +193,10 @@ class PrinterCapabilities(
         // self-declaration.
         private const val BRIDGE_MAKE_AND_MODEL = "AirSpool Bridge"
 
-        // PWG media size name -> (width, height) in hundredths of a millimeter, as required by
-        // IPP's media-col-database/media-col-default. Grows as profiles declare new media sizes.
-        private val MEDIA_SIZE_HUNDREDTHS_MM: Map<String, Pair<Int, Int>> = mapOf(
-            "iso_a4_210x297mm" to (21000 to 29700),
-            "na_letter_8.5x11in" to (21590 to 27940),
-        )
-
-        private fun mediaSizeHundredthsMm(name: String): Pair<Int, Int> =
-            MEDIA_SIZE_HUNDREDTHS_MM[name]
+        private fun requireMediaSpec(name: String): MediaSizeSpec =
+            MediaSizes.byIppName(name)
                 ?: throw IllegalArgumentException(
-                    "Unknown media size '$name' — add its dimensions to MEDIA_SIZE_HUNDREDTHS_MM",
+                    "Unknown media size '$name' — add it to MediaSizes.all",
                 )
 
         private fun toJippQuality(name: String): PrintQuality = when (name) {

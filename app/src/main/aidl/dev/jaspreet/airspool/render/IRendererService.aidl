@@ -9,6 +9,7 @@ interface IRendererService {
         String documentFormat,
         String quality,
         String colorMode,
-        String profileId
+        String profileId,
+        String media
     );
 }

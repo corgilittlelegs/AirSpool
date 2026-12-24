@@ -23,6 +23,7 @@ import dev.jaspreet.airspool.jobs.JobQueue
 import dev.jaspreet.airspool.jobs.JobQueueCapacityException
 import dev.jaspreet.airspool.jobs.JobState
 import dev.jaspreet.airspool.jobs.PrintQuality
+import dev.jaspreet.airspool.profile.MediaSizes
 import dev.jaspreet.airspool.scan.SupplyStatus
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -250,7 +251,10 @@ class LocalIppServer(
         }
         val name = request[Tag.operationAttributes]?.getValue(Types.jobName)?.value ?: "untitled"
         val jobId = try {
-            jobQueue.submit(spool, name, format, clientAddress, resolveQuality(request), resolveColorMode(request))
+            jobQueue.submit(
+                spool, name, format, clientAddress,
+                resolveQuality(request), resolveColorMode(request), resolveMedia(request),
+            )
         } catch (_: JobQueueCapacityException) {
             spool.delete()
             return errorResponse(request.requestId, Status.serverErrorTooManyJobs)
@@ -285,7 +289,10 @@ class LocalIppServer(
         val spool = File.createTempFile("job", spoolExtension(format), spoolDir)
         val name = request[Tag.operationAttributes]?.getValue(Types.jobName)?.value ?: "untitled"
         val jobId = try {
-            jobQueue.reserve(spool, name, format, clientAddress, resolveQuality(request), resolveColorMode(request))
+            jobQueue.reserve(
+                spool, name, format, clientAddress,
+                resolveQuality(request), resolveColorMode(request), resolveMedia(request),
+            )
         } catch (_: JobQueueCapacityException) {
             spool.delete()
             return errorResponse(request.requestId, Status.serverErrorTooManyJobs)
@@ -466,6 +473,25 @@ class LocalIppServer(
             requested == "color" && capabilities.color -> ColorMode.COLOR
             else -> if (capabilities.color) ColorMode.COLOR else ColorMode.MONOCHROME
         }
+    }
+
+    /** Resolves requested `media-col` (precedence per PWG 5100.7) or `media` against
+     *  [PrinterCapabilities.mediaSupported]; returns null when omitted or unsupported. */
+    private fun resolveMedia(request: IppPacket): String? {
+        val mediaCol = request.jobTemplateValue(Types.mediaCol)
+        if (mediaCol != null) {
+            val byName = mediaCol.mediaSizeName?.asString()
+            if (byName != null && byName in capabilities.mediaSupported) return byName
+            val size = mediaCol.mediaSize
+            val x = size?.xDimension
+            val y = size?.yDimension
+            if (x != null && y != null) {
+                return MediaSizes.matchByDimensions(x, y, capabilities.mediaSupported)?.ippName
+            }
+            return null
+        }
+        val media = request.jobTemplateValue(Types.media)?.asString()
+        return media?.takeIf { it in capabilities.mediaSupported }
     }
 
     /**

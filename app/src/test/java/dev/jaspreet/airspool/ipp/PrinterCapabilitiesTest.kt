@@ -2,13 +2,17 @@ package dev.jaspreet.airspool.ipp
 
 import com.hp.jipp.encoding.Tag
 import com.hp.jipp.model.Types
+import dev.jaspreet.airspool.jobs.ColorMode
 import dev.jaspreet.airspool.jobs.PrintQuality
+import dev.jaspreet.airspool.profile.MediaSizeSpec
+import dev.jaspreet.airspool.profile.MediaSizes
 import dev.jaspreet.airspool.profile.VerifiedPrinterProfiles
 import dev.jaspreet.airspool.render.NativeRenderingPipeline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.net.URI
 
 class PrinterCapabilitiesTest {
@@ -124,5 +128,72 @@ class PrinterCapabilitiesTest {
     fun `URF PQ token lists every supported print-quality code in one token`() {
         val info = caps.toPrinterInfo()
         assertTrue("expected PQ3-4-5 in URF tokens, got ${info.urf}", info.urf.contains("PQ3-4-5"))
+    }
+
+    @Test
+    fun `advertises full DeskJet 2300 media set with IPP Everywhere ready and margin attributes`() {
+        val group = caps.asPrinterAttributes()
+        val expectedNames = MediaSizes.all.map { it.ippName }
+        assertTrue("expected many paper sizes, got ${expectedNames.size}", expectedNames.size >= 15)
+        assertEquals(expectedNames, group.getValues(Types.mediaSupported).map { it.asString() })
+        assertEquals("iso_a4_210x297mm", group.getValue(Types.mediaDefault)!!.asString())
+        assertEquals(listOf("iso_a4_210x297mm"), group.getValues(Types.mediaReady).map { it.asString() })
+
+        val colSupported = group.getValues(Types.mediaColSupported)
+        assertTrue(colSupported.containsAll(listOf(
+            "media-size",
+            "media-size-name",
+            "media-left-margin",
+            "media-right-margin",
+            "media-top-margin",
+            "media-bottom-margin",
+        )))
+        assertEquals(listOf(MediaSizeSpec.DEFAULT_MARGIN_HMM), group.getValues(Types.mediaLeftMarginSupported))
+        assertEquals(listOf(MediaSizeSpec.DEFAULT_MARGIN_HMM), group.getValues(Types.mediaRightMarginSupported))
+        assertEquals(listOf(MediaSizeSpec.DEFAULT_MARGIN_HMM), group.getValues(Types.mediaTopMarginSupported))
+        assertEquals(listOf(MediaSizeSpec.DEFAULT_MARGIN_HMM), group.getValues(Types.mediaBottomMarginSupported))
+
+        val db = group.getValues(Types.mediaColDatabase)
+        assertEquals(expectedNames, db.mapNotNull { it.mediaSizeName?.asString() })
+        assertTrue(db.all { it.mediaLeftMargin == MediaSizeSpec.DEFAULT_MARGIN_HMM })
+        assertEquals(listOf("iso_a4_210x297mm"), group.getValues(Types.mediaColReady).mapNotNull { it.mediaSizeName?.asString() })
+
+        val defaultCol = group.getValue(Types.mediaColDefault)!!
+        assertEquals("iso_a4_210x297mm", defaultCol.mediaSizeName?.asString())
+        assertEquals(21000, defaultCol.mediaSize?.xDimension)
+        assertEquals(29700, defaultCol.mediaSize?.yDimension)
+        assertEquals(MediaSizeSpec.DEFAULT_MARGIN_HMM, defaultCol.mediaLeftMargin)
+    }
+
+    @Test
+    fun `every declared media size maps to a real PageSize entry in the bundled DeskJet 2300 PPD`() {
+        val ppd = File("src/main/assets/ppd/hp_deskjet_2300_series.ppd").readText()
+        val ppdPageSizes = Regex("""^\*PageSize ([^/:]+)""", RegexOption.MULTILINE)
+            .findAll(ppd)
+            .map { it.groupValues[1] }
+            .toSet()
+
+        val missing = MediaSizes.all.filter { it.ppdName !in ppdPageSizes }
+        assertTrue("media sizes missing from bundled PPD: $missing", missing.isEmpty())
+    }
+
+    @Test
+    fun `hpcupsOptions includes PageSize when media is known and omits it otherwise`() {
+        assertEquals(
+            "ColorModel=RGB OutputMode=Normal PageSize=Legal",
+            NativeRenderingPipeline.hpcupsOptions(PrintQuality.NORMAL, ColorMode.COLOR, "na_legal_8.5x14in"),
+        )
+        assertEquals(
+            "ColorModel=KGray OutputMode=Best PageSize=EnvDL",
+            NativeRenderingPipeline.hpcupsOptions(PrintQuality.HIGH, ColorMode.MONOCHROME, "iso_dl_110x220mm"),
+        )
+        assertEquals(
+            "ColorModel=RGB OutputMode=FastDraft",
+            NativeRenderingPipeline.hpcupsOptions(PrintQuality.DRAFT, ColorMode.COLOR, null),
+        )
+        assertEquals(
+            "ColorModel=RGB OutputMode=Normal",
+            NativeRenderingPipeline.hpcupsOptions(PrintQuality.NORMAL, ColorMode.COLOR, "unknown_media"),
+        )
     }
 }

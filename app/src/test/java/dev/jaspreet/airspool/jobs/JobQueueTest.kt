@@ -70,7 +70,7 @@ class JobQueueTest {
         val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -183,7 +183,7 @@ class JobQueueTest {
         val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -210,7 +210,7 @@ class JobQueueTest {
         val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 release.await(5, TimeUnit.SECONDS)
                 output.writeBytes("X".toByteArray())
@@ -247,7 +247,7 @@ class JobQueueTest {
         val pipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 invocations.incrementAndGet()
                 firstEntered.countDown()
@@ -294,7 +294,7 @@ class JobQueueTest {
         val pipeline = object : RecoverableRenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 if (invocations.incrementAndGet() == 1) {
                     firstEntered.countDown()
@@ -354,7 +354,7 @@ class JobQueueTest {
         val pipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 invocations.incrementAndGet()
                 firstEntered.countDown()
@@ -418,7 +418,7 @@ class JobQueueTest {
         val pipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 if (failNext) throw IOException("bad pdf")
                 output.writeBytes(document.readBytes())
@@ -509,7 +509,7 @@ class JobQueueTest {
         val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)

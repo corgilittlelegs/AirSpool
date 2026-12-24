@@ -44,7 +44,7 @@ class QueueStateTest {
         val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
@@ -124,7 +124,7 @@ class QueueStateTest {
         val blockingPipeline = object : dev.jaspreet.airspool.render.RenderingPipeline {
             override fun render(
                 document: File, output: File, format: String,
-                quality: PrintQuality, colorMode: ColorMode,
+                quality: PrintQuality, colorMode: ColorMode, media: String?,
             ) {
                 started.countDown()
                 release.await(5, TimeUnit.SECONDS)
