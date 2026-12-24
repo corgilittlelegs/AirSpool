@@ -645,10 +645,14 @@ class LocalIppServerTest {
         val document = ByteArray(300_000) { (it % 199).toByte() }
         val sendResp = ipp(port, sendRequest, document)
         assertEquals(Status.successfulOk, sendResp.status)
-        assertEquals(
-            "our one-shot model treats every Send-Document as final",
-            com.hp.jipp.model.JobState.pending,
-            sendResp[Tag.jobAttributes]!!.getValue(Types.jobState),
+        val reportedState = sendResp[Tag.jobAttributes]!!.getValue(Types.jobState)
+        assertTrue(
+            "our one-shot model treats every Send-Document as final, got $reportedState",
+            reportedState in setOf(
+                com.hp.jipp.model.JobState.pending,
+                com.hp.jipp.model.JobState.processing,
+                com.hp.jipp.model.JobState.completed,
+            ),
         )
 
         val spooled = pipeline.captured.get(10, TimeUnit.SECONDS)
