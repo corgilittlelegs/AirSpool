@@ -32,6 +32,7 @@ import dev.jaspreet.airspool.service.ServerService
 import dev.jaspreet.airspool.service.ServerState
 import dev.jaspreet.airspool.ui.AirSpoolApp
 import dev.jaspreet.airspool.ui.theme.AirSpoolTheme
+import dev.jaspreet.airspool.ui.theme.ThemeSettingsState
 import dev.jaspreet.airspool.usb.UsbPrinterManager
 
 class MainActivity : AppCompatActivity() {
@@ -53,6 +54,7 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         ClientAccessSettingsState.initialize(applicationContext)
+        ThemeSettingsState.initialize(applicationContext)
         if (savedInstanceState == null) {
             requestNotificationPermissionIfNeeded()
         }
@@ -65,12 +67,14 @@ class MainActivity : AppCompatActivity() {
             val retryableJobIds by QueueState.retryableIds.collectAsStateWithLifecycle()
             val scanToneSettings by ScanToneSettingsState.settings.collectAsStateWithLifecycle()
             val clientAccessSettings by ClientAccessSettingsState.settings.collectAsStateWithLifecycle()
+            val themeSettings by ThemeSettingsState.settings.collectAsStateWithLifecycle()
 
-            AirSpoolTheme {
+            AirSpoolTheme(themeSettings = themeSettings) {
                 AirSpoolApp(
                     status = status,
                     scanToneSettings = scanToneSettings,
                     clientAccessSettings = clientAccessSettings,
+                    themeSettings = themeSettings,
                     activityEntries = activityEntries,
                     queueEntries = queueEntries,
                     retryableJobIds = retryableJobIds,
@@ -96,6 +100,8 @@ class MainActivity : AppCompatActivity() {
                         ScanToneSettingsState.update(brightness, contrast)
                     },
                     onClientAccessSave = ClientAccessSettingsState::save,
+                    onThemeModeChange = ThemeSettingsState::setMode,
+                    onDynamicColorChange = ThemeSettingsState::setDynamicColor,
                 )
             }
         }

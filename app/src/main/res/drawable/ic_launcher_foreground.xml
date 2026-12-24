@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Scaled 0.86x around center (54,54) for generous breathing room on all adaptive masks -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
+
+        <!-- Outer calm wireless arc rising from top tray -->
+        <path
+            android:pathData="M36,33.5 A24,24 0 0,1 72,33.5"
+            android:strokeColor="#CCFBF1"
+            android:strokeAlpha="0.78"
+            android:strokeWidth="4.4"
+            android:strokeLineCap="round" />
+
+        <!-- Inner wireless arc -->
+        <path
+            android:pathData="M43.5,41.5 A15,15 0 0,1 64.5,41.5"
+            android:strokeColor="#5EEAD4"
+            android:strokeWidth="4.4"
+            android:strokeLineCap="round" />
+
+        <!-- Main rounded Bento printer body with TRUE transparent slot cutout (zero gradient seam) -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M35,47 H73 A9,9 0 0,1 82,56 V64 A9,9 0 0,1 73,73 H35 A9,9 0 0,1 26,64 V56 A9,9 0 0,1 35,47 Z
+                M40,61 H68 A3,3 0 0,1 71,64 V73.5 H37 V64 A3,3 0 0,1 40,61 Z" />
+
+        <!-- Status LED dot -->
+        <path
+            android:fillColor="#FF5EEAD4"
+            android:pathData="M35.5,52.9 A2.6,2.6 0 1,1 35.49,52.9 Z" />
+
+        <!-- Emerging clean sheet -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M44.5,63 H63.5 A4.5,4.5 0 0,1 68,67.5 V76.5 A4.5,4.5 0 0,1 63.5,81 H44.5 A4.5,4.5 0 0,1 40,76.5 V67.5 A4.5,4.5 0 0,1 44.5,63 Z" />
+
+        <!-- Subtle printed lines on emerging sheet -->
+        <path
+            android:fillColor="#FF0F766E"
+            android:fillAlpha="0.50"
+            android:pathData="M47.1,69 H60.9 A1.6,1.6 0 0,1 62.5,70.6 A1.6,1.6 0 0,1 60.9,72.2 H47.1 A1.6,1.6 0 0,1 45.5,70.6 A1.6,1.6 0 0,1 47.1,69 Z" />
+        <path
+            android:fillColor="#FF0F766E"
+            android:fillAlpha="0.30"
+            android:pathData="M46.9,74.5 H55.1 A1.4,1.4 0 0,1 56.5,75.9 A1.4,1.4 0 0,1 55.1,77.3 H46.9 A1.4,1.4 0 0,1 45.5,75.9 A1.4,1.4 0 0,1 46.9,74.5 Z" />
+    </group>
+</vector>

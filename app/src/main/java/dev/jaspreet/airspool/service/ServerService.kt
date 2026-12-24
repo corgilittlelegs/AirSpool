@@ -896,7 +896,7 @@ class ServerService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_share)
+            .setSmallIcon(R.drawable.ic_stat_airspool)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setContentIntent(tap)
