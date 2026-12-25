@@ -3,6 +3,9 @@ package dev.jaspreet.airspool.escl
 import android.util.Log
 import dev.jaspreet.airspool.access.ClientAccessGate
 import dev.jaspreet.airspool.access.NetworkService
+import dev.jaspreet.airspool.activity.ActivityKind
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.activity.ActivityStatus
 import dev.jaspreet.airspool.http.BodyTooLargeException
 import dev.jaspreet.airspool.http.BodyReader
 import dev.jaspreet.airspool.http.HttpHead
@@ -180,7 +183,7 @@ class LocalEsclServer(
                     respond(cout, 200, "text/xml; charset=utf-8", EsclXml.scannerStatus(jobs))
                 }
                 method == "POST" && path == "/eSCL/ScanJobs" ->
-                    handleCreateJob(cout, body)
+                    handleCreateJob(cout, body, clientAddress)
                 method == "GET" && path.startsWith("/eSCL/ScanJobs/") && path.endsWith("/NextDocument") ->
                     handleNextDocument(cout, path)
                 method == "DELETE" && path.startsWith("/eSCL/ScanJobs/") ->
@@ -190,7 +193,7 @@ class LocalEsclServer(
         }
     }
 
-    private fun handleCreateJob(cout: BufferedOutputStream, body: ByteArray) {
+    private fun handleCreateJob(cout: BufferedOutputStream, body: ByteArray, clientAddress: String?) {
         val settings = EsclXml.parseScanSettings(String(body, Charsets.UTF_8))
         val resolution = resolveResolution(settings.resolution)
         val colorMode = settings.colorMode?.takeIf { it in capabilities.supportedColorModes }
@@ -211,6 +214,16 @@ class LocalEsclServer(
         jobs[id] = job
         try {
             executor.execute {
+                val colorLabel = colorMode.name.lowercase().replaceFirstChar(Char::uppercase)
+                val activityId = ActivityLog.record(
+                    tier = NetworkService.ESCL_SCAN.tier,
+                    name = "Scan · $resolution dpi · $colorLabel",
+                    status = ActivityStatus.SCANNING,
+                    startedAt = job.createdAtMs,
+                    clientAddress = clientAddress,
+                    format = "image/jpeg",
+                    kind = ActivityKind.SCAN,
+                )
                 try {
                     performScan(resolution, colorMode, brightness, contrast, output)
                     val outputBytes = output.length()
@@ -229,13 +242,34 @@ class LocalEsclServer(
                     if (jobs.containsKey(job.id)) {
                         job.state = EsclJobState.COMPLETED
                         Log.i("LocalEsclServer", "eSCL job ${job.id} completed outputBytes=${output.length()}")
+                        ActivityLog.update(activityId) {
+                            it.copy(
+                                status = ActivityStatus.SCANNED,
+                                sizeBytes = outputBytes,
+                                completedAt = clockMs(),
+                            )
+                        }
                     } else {
                         output.delete()
+                        ActivityLog.update(activityId) {
+                            it.copy(
+                                status = ActivityStatus.FAILED,
+                                completedAt = clockMs(),
+                                failureReason = "Canceled",
+                            )
+                        }
                     }
                 } catch (e: Exception) {
                     Log.w("LocalEsclServer", "Scan job ${job.id} aborted: ${e.message}", e)
                     job.state = EsclJobState.ABORTED
                     output.delete()
+                    ActivityLog.update(activityId) {
+                        it.copy(
+                            status = ActivityStatus.FAILED,
+                            completedAt = clockMs(),
+                            failureReason = e.message ?: e.javaClass.simpleName,
+                        )
+                    }
                 } finally {
                     if (jobs.containsKey(job.id)) {
                         evictOldTerminalJobs()

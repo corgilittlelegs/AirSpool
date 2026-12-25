@@ -2,13 +2,19 @@ package dev.jaspreet.airspool.escl
 
 import dev.jaspreet.airspool.access.ClientAccessGate
 import dev.jaspreet.airspool.access.NetworkService
+import dev.jaspreet.airspool.activity.ActivityEntry
+import dev.jaspreet.airspool.activity.ActivityKind
+import dev.jaspreet.airspool.activity.ActivityLog
+import dev.jaspreet.airspool.activity.ActivityStatus
 import dev.jaspreet.airspool.scan.ScanColorMode
 import dev.jaspreet.airspool.scan.ScanToneSettings
 import dev.jaspreet.airspool.scan.ScannerCapabilities
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -20,6 +26,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LocalEsclServerTest {
     private var server: LocalEsclServer? = null
     lateinit var spoolDir: java.io.File
+
+    @Before
+    fun resetActivityLog() { ActivityLog.clear() }
 
     @After
     fun tearDown() { server?.stop() }
@@ -580,5 +589,74 @@ class LocalEsclServerTest {
         released.set(true)
         stopThread.join(5_000)
         assertTrue("stop should have returned once the scan finished", stopReturned.get())
+    }
+
+    private fun awaitSettledScanActivity(timeoutMs: Long = 2_000): List<ActivityEntry> {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val entries = ActivityLog.entries.value
+            if (entries.isNotEmpty() && entries.none { it.status == ActivityStatus.SCANNING }) return entries
+            Thread.sleep(20)
+        }
+        return ActivityLog.entries.value
+    }
+
+    @Test
+    fun `successful scan records SCANNED activity entry with metadata`() {
+        val scanBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0xFF.toByte(), 0xD9.toByte())
+        val port = start(onScan = { _, _, _, _, output -> output.writeBytes(scanBytes) })
+
+        val (status, _) = httpPost(port, "/eSCL/ScanJobs", "<scan:ScanSettings></scan:ScanSettings>")
+        assertEquals(201, status)
+
+        val entries = awaitSettledScanActivity()
+        assertEquals(1, entries.size)
+        val entry = entries[0]
+        assertEquals(ActivityKind.SCAN, entry.kind)
+        assertEquals(ActivityStatus.SCANNED, entry.status)
+        assertEquals("Scan · 300 dpi · Color", entry.name)
+        assertEquals("image/jpeg", entry.format)
+        assertEquals(scanBytes.size.toLong(), entry.sizeBytes)
+        assertEquals("127.0.0.1", entry.clientAddress)
+        assertNotNull(entry.completedAt)
+    }
+
+    @Test
+    fun `failed scan records FAILED activity entry with reason`() {
+        val port = start(onScan = { _, _, _, _, _ -> throw java.io.IOException("USB disconnected") })
+
+        val (status, _) = httpPost(port, "/eSCL/ScanJobs", "<scan:ScanSettings></scan:ScanSettings>")
+        assertEquals(201, status)
+
+        val entries = awaitSettledScanActivity()
+        assertEquals(1, entries.size)
+        val entry = entries[0]
+        assertEquals(ActivityKind.SCAN, entry.kind)
+        assertEquals(ActivityStatus.FAILED, entry.status)
+        assertEquals("USB disconnected", entry.failureReason)
+        assertNotNull(entry.completedAt)
+    }
+
+    @Test
+    fun `busy 503 rejection does not create an activity entry`() {
+        val scanStarted = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val port = start(onScan = { _, _, _, _, output ->
+            scanStarted.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            output.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
+        })
+
+        val (firstStatus, _) = httpPost(port, "/eSCL/ScanJobs", "<scan:ScanSettings></scan:ScanSettings>")
+        assertEquals(201, firstStatus)
+        assertTrue(scanStarted.await(5, TimeUnit.SECONDS))
+
+        val (secondStatus, _) = httpPost(port, "/eSCL/ScanJobs", "<scan:ScanSettings></scan:ScanSettings>")
+        assertEquals(503, secondStatus)
+
+        release.countDown()
+        val entries = awaitSettledScanActivity()
+        assertEquals(1, entries.size)
+        assertEquals(ActivityStatus.SCANNED, entries[0].status)
     }
 }

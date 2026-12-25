@@ -85,4 +85,18 @@ class ActivityLogTest {
         val entry = ActivityLog.entries.value.first { it.id == id }
         assertNull(entry.jobId)
     }
+
+    @Test
+    fun `kind defaults to PRINT and supports SCAN`() {
+        val printId = ActivityLog.record(tier = 1, name = "Print request", status = ActivityStatus.PRINTING)
+        val scanId = ActivityLog.record(
+            tier = 2,
+            name = "Scan · 300 dpi · Color",
+            status = ActivityStatus.SCANNING,
+            kind = ActivityKind.SCAN,
+        )
+        val byId = ActivityLog.entries.value.associateBy { it.id }
+        assertEquals(ActivityKind.PRINT, byId.getValue(printId).kind)
+        assertEquals(ActivityKind.SCAN, byId.getValue(scanId).kind)
+    }
 }

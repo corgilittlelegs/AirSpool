@@ -125,6 +125,7 @@ import dev.jaspreet.airspool.R
 import dev.jaspreet.airspool.access.ClientAccessMode
 import dev.jaspreet.airspool.access.ClientAccessSettings
 import dev.jaspreet.airspool.activity.ActivityEntry
+import dev.jaspreet.airspool.activity.ActivityKind
 import dev.jaspreet.airspool.activity.ActivityStatus
 import dev.jaspreet.airspool.jobs.JobState
 import dev.jaspreet.airspool.jobs.QueueEntry
@@ -256,7 +257,9 @@ fun AirSpoolApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val hasActiveJob = queueEntries.isNotEmpty() || activityEntries.any { it.status == ActivityStatus.PRINTING }
+    val hasActiveJob = queueEntries.isNotEmpty() || activityEntries.any {
+        it.status == ActivityStatus.PRINTING || it.status == ActivityStatus.SCANNING
+    }
     val activeStatus = if (status.running) status else lastActiveStatus
 
     val sem = AirSpoolThemeTokens.semantic
@@ -942,7 +945,7 @@ private fun HomeTab(
                             text = when {
                                 activeQueueJob != null -> "${activeQueueJob.name} · ${if (activeQueueJob.state == JobState.PROCESSING) "Printing" else "Queued"}"
                                 latestActivity != null -> "Last: ${latestActivity.name}"
-                                else -> "No print jobs yet"
+                                else -> "No activity yet"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -953,7 +956,7 @@ private fun HomeTab(
                             text = when {
                                 queueEntries.isNotEmpty() -> "${queueEntries.size} in queue · Tap to manage"
                                 activityEntries.isNotEmpty() -> "${activityEntries.size} job${if (activityEntries.size == 1) "" else "s"} this session · Tap for history"
-                                else -> "Send a job from Mac, Windows, iOS, or Linux"
+                                else -> "Print or scan from Mac, Windows, iOS, or Linux"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1383,12 +1386,12 @@ private fun ActivityTab(
                         )
                     }
                     Text(
-                        text = "No print jobs yet",
+                        text = "No activity yet",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Jobs sent over Wi-Fi during this session appear here with size, timing, and retry controls.",
+                        text = "Print and scan jobs over Wi-Fi during this session appear here with size, timing, and status.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -1433,8 +1436,9 @@ private fun ActivityTab(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
             ) {
-                LegendChip(color = sem.ok, label = "Printed")
+                LegendChip(color = sem.ok, label = "Done")
                 LegendChip(color = MaterialTheme.colorScheme.primary, label = "Printing")
+                LegendChip(color = sem.scan, label = "Scanning")
                 LegendChip(color = sem.err, label = "Failed")
             }
         }
@@ -1512,6 +1516,8 @@ private fun ActivityRow(
     val (accentColor, label) = when (entry.status) {
         ActivityStatus.PRINTED -> sem.ok to "Printed"
         ActivityStatus.PRINTING -> MaterialTheme.colorScheme.primary to "Printing…"
+        ActivityStatus.SCANNED -> sem.ok to "Scanned"
+        ActivityStatus.SCANNING -> sem.scan to "Scanning…"
         ActivityStatus.FAILED -> sem.err to ("Failed" + (entry.failureReason?.let { " · $it" } ?: ""))
     }
 
@@ -1533,7 +1539,7 @@ private fun ActivityRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Description,
+                    imageVector = if (entry.kind == ActivityKind.SCAN) Icons.Rounded.DocumentScanner else Icons.Rounded.Description,
                     contentDescription = null,
                     tint = accentColor,
                     modifier = Modifier.size(19.dp),
@@ -1551,7 +1557,10 @@ private fun ActivityRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    StatusDot(color = accentColor, pulsing = entry.status == ActivityStatus.PRINTING)
+                    StatusDot(
+                        color = accentColor,
+                        pulsing = entry.status == ActivityStatus.PRINTING || entry.status == ActivityStatus.SCANNING,
+                    )
                     Text(
                         text = label,
                         style = MaterialTheme.typography.bodySmall,
@@ -2557,7 +2566,7 @@ private fun relativeTime(entry: ActivityEntry, nowMs: Long): String {
     val elapsedMs = nowMs - entry.startedAt
     val minutes = elapsedMs / 60_000
     return when {
-        entry.status == ActivityStatus.PRINTING && entry.completedAt == null && minutes < 1 -> "now"
+        (entry.status == ActivityStatus.PRINTING || entry.status == ActivityStatus.SCANNING) && entry.completedAt == null && minutes < 1 -> "now"
         minutes < 1 -> "now"
         minutes < 60 -> "${minutes}m"
         else -> "${minutes / 60}h"
