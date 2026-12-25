@@ -858,19 +858,25 @@ class LocalIppServerTest {
      *  `writeIppRequest()` helpers (whose over-cap case is rejected before any file is created —
      *  see the Content-Length branch of DecodedBodyInputStream's constructor). */
     private fun writeChunkedIppRequest(output: java.io.OutputStream, packetBytes: ByteArray, documentChunks: List<ByteArray>) {
+        // Serialize the entire chunked request into one buffer before writing to the socket so
+        // an early 413 + Connection: close from the server cannot race trailing chunk-framing
+        // writes on loopback and fail the test with SocketException (Broken pipe / reset).
         val head = "POST /ipp/print HTTP/1.1\r\n" +
             "Host: 127.0.0.1\r\n" +
             "Content-Type: application/ipp\r\n" +
             "Transfer-Encoding: chunked\r\n" +
             "Connection: keep-alive\r\n\r\n"
-        output.write(head.toByteArray(Charsets.ISO_8859_1))
-        for (c in listOf(packetBytes) + documentChunks) {
-            if (c.isEmpty()) continue
-            output.write((c.size.toString(16) + "\r\n").toByteArray(Charsets.ISO_8859_1))
-            output.write(c)
-            output.write("\r\n".toByteArray(Charsets.ISO_8859_1))
-        }
-        output.write("0\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+        val requestBytes = ByteArrayOutputStream().apply {
+            write(head.toByteArray(Charsets.ISO_8859_1))
+            for (c in listOf(packetBytes) + documentChunks) {
+                if (c.isEmpty()) continue
+                write((c.size.toString(16) + "\r\n").toByteArray(Charsets.ISO_8859_1))
+                write(c)
+                write("\r\n".toByteArray(Charsets.ISO_8859_1))
+            }
+            write("0\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+        }.toByteArray()
+        output.write(requestBytes)
         output.flush()
     }
 
